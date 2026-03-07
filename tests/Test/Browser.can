@@ -1,0 +1,147 @@
+module Test.Browser exposing (main)
+
+import Basics exposing (..)
+import Browser exposing (UrlRequest(..))
+import Html
+import Url exposing (Protocol(..))
+import Test exposing (Test, describe, test)
+import Expect
+
+
+main : Test
+main =
+    describe "Browser"
+        [ urlRequestTests
+        , documentTests
+        ]
+
+
+
+-- URL REQUEST
+
+
+urlRequestTests : Test
+urlRequestTests =
+    describe "UrlRequest"
+        [ test "External holds a URL string" <| \_ ->
+            extractExternal (External "https://example.com")
+                |> Expect.equal (Just "https://example.com")
+        , test "External with empty string" <| \_ ->
+            extractExternal (External "")
+                |> Expect.equal (Just "")
+        , test "Internal holds a Url" <| \_ ->
+            case Url.fromString "https://example.com/path" of
+                Just url ->
+                    extractInternal (Internal url)
+                        |> Maybe.map (\u -> u.path)
+                        |> Expect.equal (Just "/path")
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        , test "Internal preserves protocol" <| \_ ->
+            case Url.fromString "https://example.com" of
+                Just url ->
+                    extractInternal (Internal url)
+                        |> Maybe.map (\u -> u.protocol)
+                        |> Expect.equal (Just Https)
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        , test "Internal preserves host" <| \_ ->
+            case Url.fromString "https://example.com/path" of
+                Just url ->
+                    extractInternal (Internal url)
+                        |> Maybe.map (\u -> u.host)
+                        |> Expect.equal (Just "example.com")
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        , test "Internal preserves query" <| \_ ->
+            case Url.fromString "https://example.com/path?key=value" of
+                Just url ->
+                    extractInternal (Internal url)
+                        |> Maybe.map (\u -> u.query)
+                        |> Expect.equal (Just (Just "key=value"))
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        , test "Internal preserves fragment" <| \_ ->
+            case Url.fromString "https://example.com/path#section" of
+                Just url ->
+                    extractInternal (Internal url)
+                        |> Maybe.map (\u -> u.fragment)
+                        |> Expect.equal (Just (Just "section"))
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        , test "External is not Internal" <| \_ ->
+            extractInternal (External "https://example.com")
+                |> Expect.equal Nothing
+        , test "Internal is not External" <| \_ ->
+            case Url.fromString "https://example.com" of
+                Just url ->
+                    extractExternal (Internal url)
+                        |> Expect.equal Nothing
+
+                Nothing ->
+                    Expect.fail "could not parse URL"
+        ]
+
+
+extractExternal : UrlRequest -> Maybe String
+extractExternal request =
+    case request of
+        External url -> Just url
+        Internal _ -> Nothing
+
+
+extractInternal : UrlRequest -> Maybe Url.Url
+extractInternal request =
+    case request of
+        Internal url -> Just url
+        External _ -> Nothing
+
+
+
+-- DOCUMENT
+
+
+documentTests : Test
+documentTests =
+    describe "Document"
+        [ test "Document with title" <| \_ ->
+            let
+                doc = { title = "Test Page", body = [] }
+            in
+            Expect.equal doc.title "Test Page"
+        , test "Document with empty body" <| \_ ->
+            let
+                doc = { title = "Empty", body = [] }
+            in
+            Expect.equal (List.length doc.body) 0
+        , test "Document with body content" <| \_ ->
+            let
+                doc =
+                    { title = "With Content"
+                    , body = [ Html.div [] [ Html.text "Hello" ] ]
+                    }
+            in
+            Expect.equal doc.title "With Content"
+        , test "Document title can be any string" <| \_ ->
+            let
+                doc = { title = "", body = [] }
+            in
+            Expect.equal doc.title ""
+        , test "Document with multiple body elements" <| \_ ->
+            let
+                doc =
+                    { title = "Multi"
+                    , body =
+                        [ Html.h1 [] [ Html.text "Title" ]
+                        , Html.p [] [ Html.text "Body" ]
+                        , Html.footer [] [ Html.text "Footer" ]
+                        ]
+                    }
+            in
+            Expect.equal (List.length doc.body) 3
+        ]

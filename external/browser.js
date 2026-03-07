@@ -1,0 +1,727 @@
+// Canopy Browser FFI -- Browser program setup, DOM operations, navigation, and events
+//
+// Imported in Browser modules via:
+//   foreign import javascript "external/browser.js" as BrowserFFI
+
+
+// ============================================================================
+// ELEMENT PROGRAM
+// ============================================================================
+
+
+/**
+ * Initialize an element program that renders into a specific DOM node.
+ *
+ * Sets up the Elm Architecture loop: init -> view -> update, rendering into
+ * the provided DOM node. Handles virtual DOM diffing and patching on each
+ * model update via requestAnimationFrame batching.
+ *
+ * @canopy-type a -> b
+ * @name element
+ */
+var element = F4(function(impl, flagDecoder, debugMetadata, args)
+{
+	return _Platform_initialize(
+		flagDecoder,
+		args,
+		impl.__$init,
+		impl.__$update,
+		impl.__$subscriptions,
+		function(sendToApp, initialModel) {
+			var view = impl.__$view;
+			var domNode = args['node'];
+			var currNode = _VirtualDom_virtualize(domNode);
+
+			return _Browser_makeAnimator(initialModel, function(model)
+			{
+				var nextNode = view(model);
+				var patches = _VirtualDom_diff(currNode, nextNode);
+				domNode = _VirtualDom_applyPatches(domNode, currNode, patches, sendToApp);
+				currNode = nextNode;
+			});
+		}
+	);
+});
+
+
+// ============================================================================
+// DOCUMENT PROGRAM
+// ============================================================================
+
+
+/**
+ * Initialize a document program that controls the entire page.
+ *
+ * Similar to element but takes over the full document body and manages the
+ * page title. The view function returns a Document record with title and body
+ * fields. Supports link interception for SPA navigation via the setup hook.
+ *
+ * @canopy-type a -> b
+ * @name document
+ */
+var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
+{
+	return _Platform_initialize(
+		flagDecoder,
+		args,
+		impl.__$init,
+		impl.__$update,
+		impl.__$subscriptions,
+		function(sendToApp, initialModel) {
+			var divertHrefToApp = impl.__$setup && impl.__$setup(sendToApp)
+			var view = impl.__$view;
+			var title = _VirtualDom_doc.title;
+			var bodyNode = _VirtualDom_doc.body;
+			var currNode = _VirtualDom_virtualize(bodyNode);
+			return _Browser_makeAnimator(initialModel, function(model)
+			{
+				_VirtualDom_divertHrefToApp = divertHrefToApp;
+				var doc = view(model);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.__$body);
+				var patches = _VirtualDom_diff(currNode, nextNode);
+				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
+				currNode = nextNode;
+				_VirtualDom_divertHrefToApp = 0;
+				(title !== doc.__$title) && (_VirtualDom_doc.title = title = doc.__$title);
+			});
+		}
+	);
+});
+
+
+// ============================================================================
+// ANIMATION LOOP
+// ============================================================================
+
+
+var _Browser_cancelAnimationFrame =
+	typeof cancelAnimationFrame !== 'undefined'
+		? cancelAnimationFrame
+		: function(id) { clearTimeout(id); };
+
+var _Browser_requestAnimationFrame =
+	typeof requestAnimationFrame !== 'undefined'
+		? requestAnimationFrame
+		: function(callback) { return setTimeout(callback, 1000 / 60); };
+
+
+/**
+ * Create an animation loop that batches model updates into animation frames.
+ *
+ * Uses requestAnimationFrame to coalesce multiple synchronous model updates
+ * into a single render pass. Tracks three states: NO_REQUEST (idle),
+ * PENDING_REQUEST (update scheduled), and EXTRA_REQUEST (trailing frame to
+ * ensure final state is rendered).
+ *
+ * @canopy-type model -> (model -> ()) -> (model -> Bool -> ())
+ * @name makeAnimator
+ */
+function _Browser_makeAnimator(model, draw)
+{
+	draw(model);
+
+	var state = 0; /* NO_REQUEST */
+
+	function updateIfNeeded()
+	{
+		state = state === 2 /* EXTRA_REQUEST */
+			? 0 /* NO_REQUEST */
+			: ( _Browser_requestAnimationFrame(updateIfNeeded), draw(model), 2 /* EXTRA_REQUEST */ );
+	}
+
+	return function(nextModel, isSync)
+	{
+		model = nextModel;
+
+		isSync
+			? ( draw(model),
+				state === 1 /* PENDING_REQUEST */ && (state = 2 /* EXTRA_REQUEST */)
+				)
+			: ( state === 0 /* NO_REQUEST */ && _Browser_requestAnimationFrame(updateIfNeeded),
+				state = 1 /* PENDING_REQUEST */
+				);
+	};
+}
+
+
+// ============================================================================
+// APPLICATION PROGRAM
+// ============================================================================
+
+
+/**
+ * Initialize a full application program with URL management.
+ *
+ * Extends document with URL change handling. Listens for popstate (and
+ * hashchange on IE/Trident) events to detect browser navigation. Intercepts
+ * link clicks to distinguish Internal vs External URL requests, enabling
+ * single-page app routing without full page loads.
+ *
+ * @canopy-type a -> b -> c
+ * @name application
+ */
+var application = F2(function(urlFromString, impl)
+{
+	function getUrl() {
+		return urlFromString(_VirtualDom_doc.location.href).a || _Debug_crash(1);
+	}
+
+	var onUrlChange = impl.__$onUrlChange;
+	var onUrlRequest = impl.__$onUrlRequest;
+	var key = function() { key.__sendToApp(onUrlChange(getUrl())); };
+
+	return document_({
+		__$setup: function(sendToApp)
+		{
+			key.__sendToApp = sendToApp;
+			_Browser_window.addEventListener('popstate', key);
+			_Browser_window.navigator.userAgent.indexOf('Trident') < 0 || _Browser_window.addEventListener('hashchange', key);
+
+			return F2(function(domNode, event)
+			{
+				if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button < 1 && !domNode.target && !domNode.hasAttribute('download'))
+				{
+					event.preventDefault();
+					var href = domNode.href;
+					var curr = getUrl();
+					var next = urlFromString(href).a;
+					sendToApp(onUrlRequest(
+						(next
+							&& curr.__$protocol === next.__$protocol
+							&& curr.__$host === next.__$host
+							&& curr.__$port_.a === next.__$port_.a
+						)
+							? { $: __canopy_debug ? 'Internal' : 0, a: next }
+							: { $: __canopy_debug ? 'External' : 1, a: href }
+					));
+				}
+			});
+		},
+		__$init: function(flags)
+		{
+			return A3(impl.__$init, flags, getUrl(), key);
+		},
+		__$view: impl.__$view,
+		__$update: impl.__$update,
+		__$subscriptions: impl.__$subscriptions
+	});
+});
+
+
+// ============================================================================
+// NAVIGATION
+// ============================================================================
+
+
+/**
+ * Navigate the browser history by a relative number of steps.
+ *
+ * Wraps history.go(n) in a command. A positive n goes forward, negative goes
+ * back. After navigating, triggers the key callback to notify the application
+ * of the URL change. A value of 0 is a no-op.
+ *
+ * @canopy-type a -> b -> Int -> c
+ * @name go
+ */
+var go = F3(function(taskPerform, key, n)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function() {
+		n && history.go(n);
+		key();
+	}));
+});
+
+
+/**
+ * Push a new URL onto the browser history stack.
+ *
+ * Uses history.pushState to change the URL without triggering a page load.
+ * Creates a new history entry that the user can navigate back to. After
+ * pushing, triggers the key callback to notify the application.
+ *
+ * @canopy-type a -> b -> String -> c
+ * @name pushUrl
+ */
+var pushUrl = F3(function(taskPerform, key, url)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function() {
+		history.pushState({}, '', url);
+		key();
+	}));
+});
+
+
+/**
+ * Replace the current URL in the browser history.
+ *
+ * Uses history.replaceState to change the URL without creating a new history
+ * entry. Useful for search parameters or other transient state that should
+ * not pollute the back button history. Triggers the key callback afterward.
+ *
+ * @canopy-type a -> b -> String -> c
+ * @name replaceUrl
+ */
+var replaceUrl = F3(function(taskPerform, key, url)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function() {
+		history.replaceState({}, '', url);
+		key();
+	}));
+});
+
+
+// ============================================================================
+// GLOBAL EVENT LISTENERS
+// ============================================================================
+
+
+var _Browser_fakeNode = { addEventListener: function() {}, removeEventListener: function() {} };
+var _Browser_doc = typeof document !== 'undefined' ? document : _Browser_fakeNode;
+var _Browser_window = typeof window !== 'undefined' ? window : _Browser_fakeNode;
+
+
+/**
+ * Attach a global event listener to a DOM node (document or window).
+ *
+ * Spawns a process that listens for the named event on the given node.
+ * When the event fires, the sendToSelf callback is invoked with the raw
+ * event object. Uses passive listeners where supported for better scroll
+ * performance. Returns a Task that resolves to the process ID.
+ *
+ * @canopy-type a -> String -> (Json.Decode.Value -> b) -> c
+ * @name on
+ */
+var on = F3(function(node, eventName, sendToSelf)
+{
+	return _Scheduler_spawn(_Scheduler_binding(function(callback)
+	{
+		function handler(event)	{ _Scheduler_rawSpawn(sendToSelf(event)); }
+		node.addEventListener(eventName, handler, _VirtualDom_passiveSupported && { passive: true });
+		return function() { node.removeEventListener(eventName, handler); };
+	}));
+});
+
+
+/**
+ * Attempt to decode a JSON event using a decoder.
+ *
+ * Runs the provided JSON decoder against a raw DOM event value. Returns
+ * Just msg on successful decode, Nothing on failure. Used by the event
+ * effect manager to filter and transform raw events into application messages.
+ *
+ * @canopy-type Json.Decode.Decoder msg -> Json.Decode.Value -> Maybe msg
+ * @name decodeEvent
+ */
+var decodeEvent = F2(function(decoder, event)
+{
+	var result = _Json_runHelp(decoder, event);
+	return _Result_isOk(result) ? _Maybe_Just(result.a) : _Maybe_Nothing;
+});
+
+
+// ============================================================================
+// PAGE VISIBILITY
+// ============================================================================
+
+
+/**
+ * Detect the vendor-prefixed visibility API property names.
+ *
+ * Different browsers use different property names for the Page Visibility API.
+ * This function detects the correct property names for the current browser,
+ * returning a record with `hidden` (the property name) and `change` (the
+ * event name). Checks standard, moz, ms, and webkit prefixes.
+ *
+ * @canopy-type () -> a
+ * @name visibilityInfo
+ */
+function visibilityInfo()
+{
+	return (typeof _Browser_doc.hidden !== 'undefined')
+		? { __$hidden: 'hidden', __$change: 'visibilitychange' }
+		:
+	(typeof _Browser_doc.mozHidden !== 'undefined')
+		? { __$hidden: 'mozHidden', __$change: 'mozvisibilitychange' }
+		:
+	(typeof _Browser_doc.msHidden !== 'undefined')
+		? { __$hidden: 'msHidden', __$change: 'msvisibilitychange' }
+		:
+	(typeof _Browser_doc.webkitHidden !== 'undefined')
+		? { __$hidden: 'webkitHidden', __$change: 'webkitvisibilitychange' }
+		: { __$hidden: 'hidden', __$change: 'visibilitychange' };
+}
+
+
+// ============================================================================
+// ANIMATION FRAMES
+// ============================================================================
+
+
+/**
+ * Request a single animation frame callback.
+ *
+ * Returns a scheduler binding that resolves with the current timestamp
+ * (in milliseconds since epoch) on the next animation frame. The binding
+ * provides a cancellation function that calls cancelAnimationFrame.
+ *
+ * @canopy-type () -> a
+ * @name rAF
+ */
+function rAF()
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var id = _Browser_requestAnimationFrame(function() {
+			callback(_Scheduler_succeed(Date.now()));
+		});
+
+		return function() {
+			_Browser_cancelAnimationFrame(id);
+		};
+	});
+}
+
+
+/**
+ * Get the current time in milliseconds since epoch.
+ *
+ * Returns a scheduler binding that immediately resolves with Date.now().
+ * Used by the animation manager to capture the initial time when starting
+ * animation frame subscriptions.
+ *
+ * @canopy-type () -> a
+ * @name now
+ */
+function now()
+{
+	return _Scheduler_binding(function(callback)
+	{
+		callback(_Scheduler_succeed(Date.now()));
+	});
+}
+
+
+// ============================================================================
+// DOM NODE OPERATIONS
+// ============================================================================
+
+
+/**
+ * Find a DOM element by ID and perform an operation on it.
+ *
+ * Schedules a DOM lookup on the next animation frame to ensure the DOM is
+ * up to date. If the element is found, runs doStuff and succeeds with the
+ * result. If not found, fails with a NotFound error containing the ID.
+ *
+ * @canopy-type String -> (a -> b) -> c
+ * @name withNode
+ */
+function _Browser_withNode(id, doStuff)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		_Browser_requestAnimationFrame(function() {
+			var node = document.getElementById(id);
+			callback(node
+				? _Scheduler_succeed(doStuff(node))
+				: _Scheduler_fail({ $: __canopy_debug ? 'NotFound' : 0, a: id })
+			);
+		});
+	});
+}
+
+
+/**
+ * Perform an operation with the window object on the next animation frame.
+ *
+ * Schedules a callback on the next animation frame that runs the provided
+ * function and succeeds with its return value. Used for viewport queries
+ * that need consistent timing with rendering.
+ *
+ * @canopy-type (() -> a) -> b
+ * @name withWindow
+ */
+function withWindow(doStuff)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		_Browser_requestAnimationFrame(function() {
+			callback(_Scheduler_succeed(doStuff()));
+		});
+	});
+}
+
+
+// ============================================================================
+// FOCUS AND BLUR
+// ============================================================================
+
+
+/**
+ * Call a DOM method by name on an element found by ID.
+ *
+ * Looks up a DOM node by its ID and calls the named method (e.g. "focus"
+ * or "blur") on it. Returns a Task that succeeds with unit on success or
+ * fails with NotFound if the element ID does not exist in the DOM.
+ *
+ * @canopy-type String -> String -> a
+ * @name call
+ */
+var call = F2(function(functionName, id)
+{
+	return _Browser_withNode(id, function(node) {
+		node[functionName]();
+		return _Utils_Tuple0;
+	});
+});
+
+
+// ============================================================================
+// WINDOW VIEWPORT
+// ============================================================================
+
+
+/**
+ * Get the current browser viewport dimensions and scroll position.
+ *
+ * Returns a Viewport record containing the full scene dimensions (total
+ * scrollable area) and the viewport dimensions (visible area) with its
+ * current scroll offset. Scene size is the maximum of body and
+ * documentElement measurements.
+ *
+ * @canopy-type () -> a
+ * @name getViewport
+ */
+function getViewport()
+{
+	return {
+		__$scene: _Browser_getScene(),
+		__$viewport: {
+			__$x: _Browser_window.pageXOffset,
+			__$y: _Browser_window.pageYOffset,
+			__$width: _Browser_doc.documentElement.clientWidth,
+			__$height: _Browser_doc.documentElement.clientHeight
+		}
+	};
+}
+
+
+/**
+ * Get the total scene dimensions of the document.
+ *
+ * Calculates the full scrollable area by taking the maximum of various
+ * width/height measurements from document.body and document.documentElement.
+ * This accounts for browser differences in how they report document size.
+ *
+ * @canopy-type () -> a
+ * @name getScene
+ */
+function _Browser_getScene()
+{
+	var body = _Browser_doc.body;
+	var elem = _Browser_doc.documentElement;
+	return {
+		__$width: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		__$height: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+	};
+}
+
+
+/**
+ * Set the browser window's scroll position.
+ *
+ * Scrolls the window to the given x,y coordinates on the next animation
+ * frame. Returns a Task that succeeds with unit after scrolling.
+ *
+ * @canopy-type Float -> Float -> a
+ * @name setViewport
+ */
+var setViewport = F2(function(x, y)
+{
+	return withWindow(function()
+	{
+		_Browser_window.scroll(x, y);
+		return _Utils_Tuple0;
+	});
+});
+
+
+// ============================================================================
+// ELEMENT VIEWPORT
+// ============================================================================
+
+
+/**
+ * Get the viewport information for a specific scrollable DOM element.
+ *
+ * Looks up the element by ID and returns its scene (scrollWidth/scrollHeight)
+ * and viewport (scrollLeft/scrollTop/clientWidth/clientHeight) dimensions.
+ * Fails with NotFound if the element ID does not exist.
+ *
+ * @canopy-type String -> a
+ * @name getViewportOf
+ */
+function getViewportOf(id)
+{
+	return _Browser_withNode(id, function(node)
+	{
+		return {
+			__$scene: {
+				__$width: node.scrollWidth,
+				__$height: node.scrollHeight
+			},
+			__$viewport: {
+				__$x: node.scrollLeft,
+				__$y: node.scrollTop,
+				__$width: node.clientWidth,
+				__$height: node.clientHeight
+			}
+		};
+	});
+}
+
+
+/**
+ * Set the scroll position of a specific DOM element.
+ *
+ * Looks up the element by ID and sets its scrollLeft and scrollTop to the
+ * given x,y coordinates. Fails with NotFound if the element does not exist.
+ * Values are clamped by the browser to stay within the scrollable range.
+ *
+ * @canopy-type String -> Float -> Float -> a
+ * @name setViewportOf
+ */
+var setViewportOf = F3(function(id, x, y)
+{
+	return _Browser_withNode(id, function(node)
+	{
+		node.scrollLeft = x;
+		node.scrollTop = y;
+		return _Utils_Tuple0;
+	});
+});
+
+
+// ============================================================================
+// ELEMENT POSITION
+// ============================================================================
+
+
+/**
+ * Get the position and size of a DOM element relative to the page.
+ *
+ * Looks up the element by ID and uses getBoundingClientRect to get its
+ * position and size. Returns a record with the scene dimensions, viewport
+ * position and size, and the element's absolute position and size (including
+ * margins). Element coordinates are adjusted for the current scroll offset.
+ *
+ * @canopy-type String -> a
+ * @name getElement
+ */
+function getElement(id)
+{
+	return _Browser_withNode(id, function(node)
+	{
+		var rect = node.getBoundingClientRect();
+		var x = _Browser_window.pageXOffset;
+		var y = _Browser_window.pageYOffset;
+		return {
+			__$scene: _Browser_getScene(),
+			__$viewport: {
+				__$x: x,
+				__$y: y,
+				__$width: _Browser_doc.documentElement.clientWidth,
+				__$height: _Browser_doc.documentElement.clientHeight
+			},
+			__$element: {
+				__$x: x + rect.left,
+				__$y: y + rect.top,
+				__$width: rect.width,
+				__$height: rect.height
+			}
+		};
+	});
+}
+
+
+// ============================================================================
+// PAGE LOAD AND RELOAD
+// ============================================================================
+
+
+/**
+ * Reload the current page.
+ *
+ * Forces a full page reload. When skipCache is true, bypasses the browser
+ * cache. This command never completes (the page is unloading), so it
+ * resolves with Never.
+ *
+ * @canopy-type a -> Bool -> b
+ * @name reload
+ */
+var reload = F2(function(taskPerform, skipCache)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		_VirtualDom_doc.location.reload(skipCache);
+	}));
+});
+
+
+/**
+ * Navigate to a new URL, triggering a full page load.
+ *
+ * Sets window.location to the given URL. If Firefox throws
+ * NS_ERROR_MALFORMED_URI for an invalid URL, falls back to reloading
+ * the current page to maintain consistent cross-browser behavior.
+ * This command never completes (the page is unloading).
+ *
+ * @canopy-type a -> String -> b
+ * @name load
+ */
+var load = F2(function(taskPerform, url)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		try
+		{
+			_Browser_window.location = url;
+		}
+		catch(err)
+		{
+			// Only Firefox can throw a NS_ERROR_MALFORMED_URI exception here.
+			// Other browsers reload the page, so let's be consistent about that.
+			_VirtualDom_doc.location.reload(false);
+		}
+	}));
+});
+
+
+// ============================================================================
+// DOCUMENT AND WINDOW REFERENCES
+// ============================================================================
+
+
+/**
+ * Reference to the document object for event listener registration.
+ *
+ * Returns the global document object, or a fake node with no-op
+ * addEventListener/removeEventListener if running outside a browser
+ * (e.g. in Node.js for server-side rendering).
+ *
+ * @canopy-type Node
+ * @name doc
+ */
+var doc = _Browser_doc;
+
+
+/**
+ * Reference to the window object for event listener registration.
+ *
+ * Returns the global window object, or a fake node with no-op
+ * addEventListener/removeEventListener if running outside a browser.
+ *
+ * @canopy-type Node
+ * @name window
+ */
+var window_ = _Browser_window;
