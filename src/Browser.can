@@ -1,5 +1,5 @@
 module Browser exposing
-    ( sandbox
+    ( sandbox, sandboxInit, sandboxUpdate, sandboxSubscriptions
     , element
     , document, Document
     , application, UrlRequest(..)
@@ -67,11 +67,31 @@ sandbox :
     -> Program () model msg
 sandbox impl =
     BrowserFFI.element
-        { init = \() -> ( impl.init, Cmd.none )
+        { init = sandboxInit impl.init
         , view = impl.view
-        , update = \msg model -> ( impl.update msg model, Cmd.none )
-        , subscriptions = \_ -> Sub.none
+        , update = sandboxUpdate impl.update
+        , subscriptions = sandboxSubscriptions
         }
+
+
+{-| Initialize a sandbox program by pairing the model with no commands. -}
+sandboxInit : model -> () -> ( model, Cmd msg )
+sandboxInit model () =
+    ( model, Cmd.none )
+
+
+{-| Update a sandbox program by applying the pure update function and pairing
+with no commands.
+-}
+sandboxUpdate : (msg -> model -> model) -> msg -> model -> ( model, Cmd msg )
+sandboxUpdate update msg model =
+    ( update msg model, Cmd.none )
+
+
+{-| Sandbox programs have no subscriptions. -}
+sandboxSubscriptions : model -> Sub msg
+sandboxSubscriptions _ =
+    Sub.none
 
 
 

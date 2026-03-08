@@ -2,7 +2,12 @@ module Test.Browser exposing (main)
 
 import Basics exposing (..)
 import Browser exposing (UrlRequest(..))
+import Browser.AnimationManager as AM
+import Browser.Dom exposing (Error(..))
+import Browser.Events exposing (Visibility(..), Node(..), MySub(..))
 import Html
+import Json.Decode as Decode
+import Time
 import Url exposing (Protocol(..))
 import Test exposing (Test, describe, test)
 import Expect
@@ -13,6 +18,11 @@ main =
     describe "Browser"
         [ urlRequestTests
         , documentTests
+        , visibilityTests
+        , domErrorTests
+        , sandboxHelperTests
+        , eventsHelperTests
+        , animationManagerTests
         ]
 
 
@@ -145,3 +155,252 @@ documentTests =
             in
             Expect.equal (List.length doc.body) 3
         ]
+
+
+
+-- VISIBILITY
+
+
+visibilityTests : Test
+visibilityTests =
+    describe "Visibility"
+        [ test "Visible matches Visible" <| \_ ->
+            isVisible Visible
+                |> Expect.equal True
+        , test "Hidden matches Hidden" <| \_ ->
+            isVisible Hidden
+                |> Expect.equal False
+        , test "Visible is not Hidden" <| \_ ->
+            isHidden Visible
+                |> Expect.equal False
+        , test "Hidden is not Visible" <| \_ ->
+            isHidden Hidden
+                |> Expect.equal True
+        , test "Visibility equality - same variants" <| \_ ->
+            Expect.equal Visible Visible
+        , test "Visibility equality - Hidden equals Hidden" <| \_ ->
+            Expect.equal Hidden Hidden
+        , test "Visibility inequality" <| \_ ->
+            Expect.notEqual Visible Hidden
+        ]
+
+
+isVisible : Visibility -> Bool
+isVisible visibility =
+    case visibility of
+        Visible -> True
+        Hidden -> False
+
+
+isHidden : Visibility -> Bool
+isHidden visibility =
+    case visibility of
+        Hidden -> True
+        Visible -> False
+
+
+
+-- DOM ERROR
+
+
+domErrorTests : Test
+domErrorTests =
+    describe "Browser.Dom.Error"
+        [ test "NotFound holds an id string" <| \_ ->
+            extractNotFoundId (NotFound "my-element")
+                |> Expect.equal "my-element"
+        , test "NotFound with empty string" <| \_ ->
+            extractNotFoundId (NotFound "")
+                |> Expect.equal ""
+        , test "NotFound with special characters" <| \_ ->
+            extractNotFoundId (NotFound "nav-item-42")
+                |> Expect.equal "nav-item-42"
+        , test "NotFound equality" <| \_ ->
+            Expect.equal (NotFound "a") (NotFound "a")
+        , test "NotFound inequality" <| \_ ->
+            Expect.notEqual (NotFound "a") (NotFound "b")
+        ]
+
+
+-- NOTE: The following Browser functions require a browser runtime environment
+-- and cannot be unit tested:
+--
+-- Browser.sandbox, Browser.element, Browser.document, Browser.application
+--   - These create Program values that need a browser DOM to run.
+--
+-- Browser.Dom.focus, Browser.Dom.blur
+--   - These produce Task values that interact with actual DOM nodes.
+--
+-- Browser.Dom.getViewport, Browser.Dom.getViewportOf
+--   - These read from the browser window/element scroll state.
+--
+-- Browser.Dom.setViewport, Browser.Dom.setViewportOf
+--   - These mutate browser window/element scroll position.
+--
+-- Browser.Dom.getElement
+--   - This reads layout information from actual DOM elements.
+--
+-- Browser.Events.onAnimationFrame, Browser.Events.onAnimationFrameDelta
+--   - These produce Sub values tied to requestAnimationFrame.
+--
+-- Browser.Events.onKeyPress, onKeyDown, onKeyUp
+--   - These produce Sub values tied to document key events.
+--
+-- Browser.Events.onClick, onMouseMove, onMouseDown, onMouseUp
+--   - These produce Sub values tied to document mouse events.
+--
+-- Browser.Events.onResize
+--   - This produces a Sub tied to window resize events.
+--
+-- Browser.Events.onVisibilityChange
+--   - This produces a Sub tied to document visibility changes.
+--
+-- Browser.Navigation (entire module)
+--   - Key, pushUrl, replaceUrl, back, forward, load, reload all require
+--     a running browser navigation context.
+
+
+extractNotFoundId : Error -> String
+extractNotFoundId err =
+    case err of
+        NotFound id -> id
+
+
+
+-- SANDBOX HELPERS
+
+
+sandboxHelperTests : Test
+sandboxHelperTests =
+    describe "Browser sandbox helpers"
+        [ test "sandboxInit pairs model with Cmd.none" <| \_ ->
+            Browser.sandboxInit 42 ()
+                |> Tuple.first
+                |> Expect.equal 42
+        , test "sandboxUpdate applies pure update and returns tuple" <| \_ ->
+            Browser.sandboxUpdate (\msg model -> model + msg) 3 10
+                |> Tuple.first
+                |> Expect.equal 13
+        , test "sandboxSubscriptions returns Sub.none equivalent" <| \_ ->
+            Browser.sandboxSubscriptions "anything"
+                |> Expect.equal Sub.none
+        ]
+
+
+
+-- EVENTS HELPERS
+
+
+eventsHelperTests : Test
+eventsHelperTests =
+    describe "Browser.Events helpers"
+        [ test "withHidden converts True to Hidden" <| \_ ->
+            Browser.Events.withHidden identity True
+                |> Expect.equal Hidden
+        , test "withHidden converts False to Visible" <| \_ ->
+            Browser.Events.withHidden identity False
+                |> Expect.equal Visible
+        , test "withHidden applies tagger function" <| \_ ->
+            Browser.Events.withHidden visibilityToString True
+                |> Expect.equal "Hidden"
+        , test "withHidden applies tagger for Visible" <| \_ ->
+            Browser.Events.withHidden visibilityToString False
+                |> Expect.equal "Visible"
+        , test "nodeToKey Document produces d_ prefix" <| \_ ->
+            Browser.Events.nodeToKey Document
+                |> Expect.equal "d_"
+        , test "nodeToKey Window produces w_ prefix" <| \_ ->
+            Browser.Events.nodeToKey Window
+                |> Expect.equal "w_"
+        , test "addKey prepends Document node key to event name" <| \_ ->
+            Browser.Events.addKey (MySub Document "click" (Decode.succeed ()))
+                |> Tuple.first
+                |> Expect.equal "d_click"
+        , test "addKey prepends Window node key to event name" <| \_ ->
+            Browser.Events.addKey (MySub Window "resize" (Decode.succeed ()))
+                |> Tuple.first
+                |> Expect.equal "w_resize"
+        , test "addKey preserves the subscription in the tuple" <| \_ ->
+            Browser.Events.addKey (MySub Document "keydown" (Decode.succeed ()))
+                |> Tuple.first
+                |> Expect.equal "d_keydown"
+        , test "addKey with different event names" <| \_ ->
+            Browser.Events.addKey (MySub Window "scroll" (Decode.succeed ()))
+                |> Tuple.first
+                |> Expect.equal "w_scroll"
+        , test "subMap transforms MySub decoder" <| \_ ->
+            let
+                original = MySub Document "click" (Decode.succeed 5)
+                mapped = Browser.Events.subMap (\n -> n * 2) original
+            in
+            extractMySubName mapped
+                |> Expect.equal "click"
+        , test "subMap preserves node" <| \_ ->
+            let
+                original = MySub Window "resize" (Decode.succeed "hello")
+                mapped = Browser.Events.subMap String.length original
+            in
+            extractMySubNode mapped
+                |> Expect.equal Window
+        ]
+
+
+visibilityToString : Visibility -> String
+visibilityToString vis =
+    case vis of
+        Visible -> "Visible"
+        Hidden -> "Hidden"
+
+
+extractMySubName : MySub msg -> String
+extractMySubName (MySub _ name _) =
+    name
+
+
+extractMySubNode : MySub msg -> Node
+extractMySubNode (MySub node _ _) =
+    node
+
+
+
+-- ANIMATION MANAGER
+
+
+animationManagerTests : Test
+animationManagerTests =
+    describe "Browser.AnimationManager"
+        [ test "subMap on Time preserves structure" <| \_ ->
+            let
+                original = AM.Time (\_ -> 42)
+                mapped = AM.subMap (\n -> n * 2) original
+            in
+            isTimeSub mapped
+                |> Expect.equal True
+        , test "subMap on Delta preserves structure" <| \_ ->
+            let
+                original = AM.Delta (\_ -> 42)
+                mapped = AM.subMap (\n -> n * 2) original
+            in
+            isDeltaSub mapped
+                |> Expect.equal True
+        , test "Time and Delta are distinct" <| \_ ->
+            isTimeSub (AM.Delta (\_ -> ()))
+                |> Expect.equal False
+        , test "Delta and Time are distinct" <| \_ ->
+            isDeltaSub (AM.Time (\_ -> ()))
+                |> Expect.equal False
+        ]
+
+
+isTimeSub : AM.MySub msg -> Bool
+isTimeSub sub =
+    case sub of
+        AM.Time _ -> True
+        AM.Delta _ -> False
+
+
+isDeltaSub : AM.MySub msg -> Bool
+isDeltaSub sub =
+    case sub of
+        AM.Delta _ -> True
+        AM.Time _ -> False

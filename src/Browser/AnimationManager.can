@@ -1,6 +1,7 @@
 effect module Browser.AnimationManager where { subscription = MySub } exposing
     ( onAnimationFrame
     , onAnimationFrameDelta
+    , MySub(..), subMap
     )
 
 {-| Internal effect module that manages animation frame subscriptions.

@@ -3,6 +3,8 @@ effect module Browser.Events where { subscription = MySub } exposing
   , onKeyPress, onKeyDown, onKeyUp
   , onClick, onMouseMove, onMouseDown, onMouseUp
   , onResize, onVisibilityChange, Visibility(..)
+  , withHidden, nodeToKey, addKey, Node(..), MySub(..)
+  , subMap
   )
 
 {-| In JavaScript, information about the root of an HTML document is held in
@@ -288,17 +290,17 @@ type alias Event =
 
 onSelfMsg : Platform.Router msg Event -> Event -> State msg -> Task Never (State msg)
 onSelfMsg router { key, event } state =
-  let
-    toMessage ( subKey, MySub node name decoder ) =
-      if subKey == key then
-        BrowserFFI.decodeEvent decoder event
-      else
-        Nothing
-
-    messages = List.filterMap toMessage state.subs
-  in
-  Task.sequence (List.map (Platform.sendToApp router) messages)
+  Task.sequence (List.map (Platform.sendToApp router) (List.filterMap (toMessage key event) state.subs))
     |> Task.andThen (\_ -> Task.succeed state)
+
+
+{-| Extract a message from a subscription if its key matches the event key. -}
+toMessage : String -> Decode.Value -> ( String, MySub msg ) -> Maybe msg
+toMessage key event ( subKey, MySub node name decoder ) =
+  if subKey == key then
+    BrowserFFI.decodeEvent decoder event
+  else
+    Nothing
 
 
 onEffects : Platform.Router msg Event -> List (MySub msg) -> State msg -> Task Never (State msg)
@@ -306,21 +308,30 @@ onEffects router subs state =
   let
     newSubs = List.map addKey subs
 
-    stepLeft _ pid (deads, lives, news) =
-      (pid :: deads, lives, news)
-
-    stepBoth key pid _ (deads, lives, news) =
-      (deads, Dict.insert key pid lives, news)
-
-    stepRight key sub (deads, lives, news) =
-      (deads, lives, spawn router key sub :: news)
-
     (deadPids, livePids, makeNewPids) =
-      Dict.merge stepLeft stepBoth stepRight state.pids (Dict.fromList newSubs) ([], Dict.empty, [])
+      Dict.merge stepLeft stepBoth (stepRight router) state.pids (Dict.fromList newSubs) ([], Dict.empty, [])
   in
   Task.sequence (List.map Process.kill deadPids)
     |> Task.andThen (\_ -> Task.sequence makeNewPids)
     |> Task.andThen (\pids -> Task.succeed (State newSubs (Dict.union livePids (Dict.fromList pids))))
+
+
+{-| Merge step for subscriptions that have been removed: mark the process for killing. -}
+stepLeft : String -> Process.Id -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) ) -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) )
+stepLeft _ pid (deads, lives, news) =
+  (pid :: deads, lives, news)
+
+
+{-| Merge step for subscriptions that persist: keep the existing process alive. -}
+stepBoth : String -> Process.Id -> a -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) ) -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) )
+stepBoth key pid _ (deads, lives, news) =
+  (deads, Dict.insert key pid lives, news)
+
+
+{-| Merge step for new subscriptions: spawn a new event listener process. -}
+stepRight : Platform.Router msg Event -> String -> MySub msg -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) ) -> ( List Process.Id, Dict.Dict String Process.Id, List (Task Never ( String, Process.Id )) )
+stepRight router key sub (deads, lives, news) =
+  (deads, lives, spawn router key sub :: news)
 
 
 
@@ -351,6 +362,12 @@ spawn router key (MySub node name _) =
         Document -> BrowserFFI.doc
         Window -> BrowserFFI.window
   in
-  Task.map (\value -> ( key, value )) <|
+  Task.map (pairWithKey key) <|
     BrowserFFI.on actualNode name <|
       \event -> Platform.sendToSelf router (Event key event)
+
+
+{-| Pair a process ID with a key string for tracking spawned event listeners. -}
+pairWithKey : String -> Process.Id -> ( String, Process.Id )
+pairWithKey key value =
+  ( key, value )
