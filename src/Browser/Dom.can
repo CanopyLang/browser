@@ -1,5 +1,6 @@
 module Browser.Dom exposing
     ( focus, blur, Error(..)
+    , scrollIntoView
     , getViewport, Viewport, getViewportOf
     , setViewport, setViewportOf
     , getElement, Element
@@ -47,6 +48,11 @@ for yourself when you see the diagrams later!
 # Focus
 
 @docs focus, blur, Error
+
+
+# Scroll
+
+@docs scrollIntoView
 
 
 # Get Viewport
@@ -129,6 +135,30 @@ ask for an `id` that is not in the DOM, you will get this error.
 -}
 type Error
     = NotFound String
+
+
+
+-- SCROLL INTO VIEW
+
+
+{-| Find a DOM node by `id` and scroll it into the visible area of the browser
+window. Uses the browser's native [`scrollIntoView`][siv] API.
+
+    import Browser.Dom as Dom
+    import Task
+
+    type Msg
+        = NoOp
+
+    scrollToElement : String -> Cmd Msg
+    scrollToElement elementId =
+        Task.attempt (\_ -> NoOp) (Dom.scrollIntoView elementId)
+
+[siv]: https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollIntoView
+-}
+scrollIntoView : String -> Task Error ()
+scrollIntoView =
+    BrowserFFI.scrollIntoView
 
 
 

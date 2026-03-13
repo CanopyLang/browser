@@ -12,7 +12,7 @@
 /**
  * Initialize an element program that renders into a specific DOM node.
  *
- * Sets up the Elm Architecture loop: init -> view -> update, rendering into
+ * Sets up the Canopy Architecture loop: init -> view -> update, rendering into
  * the provided DOM node. Handles virtual DOM diffing and patching on each
  * model update via requestAnimationFrame batching.
  *
@@ -24,11 +24,11 @@ var element = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.__$init,
-		impl.__$update,
-		impl.__$subscriptions,
+		impl.init,
+		impl.update,
+		impl.subscriptions,
 		function(sendToApp, initialModel) {
-			var view = impl.__$view;
+			var view = impl.view;
 			var domNode = args['node'];
 			var currNode = _VirtualDom_virtualize(domNode);
 
@@ -64,12 +64,12 @@ var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
 	return _Platform_initialize(
 		flagDecoder,
 		args,
-		impl.__$init,
-		impl.__$update,
-		impl.__$subscriptions,
+		impl.init,
+		impl.update,
+		impl.subscriptions,
 		function(sendToApp, initialModel) {
-			var divertHrefToApp = impl.__$setup && impl.__$setup(sendToApp)
-			var view = impl.__$view;
+			var divertHrefToApp = impl.setup && impl.setup(sendToApp);
+			var view = impl.view;
 			var title = _VirtualDom_doc.title;
 			var bodyNode = _VirtualDom_doc.body;
 			var currNode = _VirtualDom_virtualize(bodyNode);
@@ -77,12 +77,12 @@ var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
 			{
 				_VirtualDom_divertHrefToApp = divertHrefToApp;
 				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.__$body);
+				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
 				var patches = _VirtualDom_diff(currNode, nextNode);
 				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
 				currNode = nextNode;
 				_VirtualDom_divertHrefToApp = 0;
-				(title !== doc.__$title) && (_VirtualDom_doc.title = title = doc.__$title);
+				(title !== doc.title) && (_VirtualDom_doc.title = title = doc.title);
 			});
 		}
 	);
@@ -126,7 +126,7 @@ function _Browser_makeAnimator(model, draw)
 	{
 		state = state === 2 /* EXTRA_REQUEST */
 			? 0 /* NO_REQUEST */
-			: ( _Browser_requestAnimationFrame(updateIfNeeded), draw(model), 2 /* EXTRA_REQUEST */ );
+			: ( _Browser_requestAnimationFrame(updateIfNeeded), _Browser_safeDraw(draw, model), 2 /* EXTRA_REQUEST */ );
 	}
 
 	return function(nextModel, isSync)
@@ -134,13 +134,26 @@ function _Browser_makeAnimator(model, draw)
 		model = nextModel;
 
 		isSync
-			? ( draw(model),
+			? ( _Browser_safeDraw(draw, model),
 				state === 1 /* PENDING_REQUEST */ && (state = 2 /* EXTRA_REQUEST */)
 				)
 			: ( state === 0 /* NO_REQUEST */ && _Browser_requestAnimationFrame(updateIfNeeded),
 				state = 1 /* PENDING_REQUEST */
 				);
 	};
+}
+
+
+/**
+ * Safely call the draw function, catching and reporting errors to prevent
+ * an infinite requestAnimationFrame loop. Without this, a virtual DOM error
+ * would cause the animation loop to re-throw on every frame, consuming CPU
+ * and flooding the console.
+ */
+function _Browser_safeDraw(draw, model)
+{
+	try { draw(model); }
+	catch (e) { console.error('Canopy draw error:', e); }
 }
 
 
@@ -166,12 +179,12 @@ var application = F2(function(urlFromString, impl)
 		return urlFromString(_VirtualDom_doc.location.href).a || _Debug_crash(1);
 	}
 
-	var onUrlChange = impl.__$onUrlChange;
-	var onUrlRequest = impl.__$onUrlRequest;
-	var key = function() { key.__sendToApp(onUrlChange(getUrl())); };
+	var onUrlChange = impl.onUrlChange;
+	var onUrlRequest = impl.onUrlRequest;
+	var key = function() { key.__sendToApp && key.__sendToApp(onUrlChange(getUrl())); };
 
 	return document_({
-		__$setup: function(sendToApp)
+		setup: function(sendToApp)
 		{
 			key.__sendToApp = sendToApp;
 			_Browser_window.addEventListener('popstate', key);
@@ -179,6 +192,10 @@ var application = F2(function(urlFromString, impl)
 
 			return F2(function(domNode, event)
 			{
+				if (!domNode.hasAttribute('href'))
+				{
+					return;
+				}
 				if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button < 1 && !domNode.target && !domNode.hasAttribute('download'))
 				{
 					event.preventDefault();
@@ -187,9 +204,9 @@ var application = F2(function(urlFromString, impl)
 					var next = urlFromString(href).a;
 					sendToApp(onUrlRequest(
 						(next
-							&& curr.__$protocol === next.__$protocol
-							&& curr.__$host === next.__$host
-							&& curr.__$port_.a === next.__$port_.a
+							&& curr.protocol === next.protocol
+							&& curr.host === next.host
+							&& curr.port_.a === next.port_.a
 						)
 							? { $: __canopy_debug ? 'Internal' : 0, a: next }
 							: { $: __canopy_debug ? 'External' : 1, a: href }
@@ -197,13 +214,13 @@ var application = F2(function(urlFromString, impl)
 				}
 			});
 		},
-		__$init: function(flags)
+		init: function(flags)
 		{
-			return A3(impl.__$init, flags, getUrl(), key);
+			return A3(impl.init, flags, getUrl(), key);
 		},
-		__$view: impl.__$view,
-		__$update: impl.__$update,
-		__$subscriptions: impl.__$subscriptions
+		view: impl.view,
+		update: impl.update,
+		subscriptions: impl.subscriptions
 	});
 });
 
@@ -338,17 +355,17 @@ var decodeEvent = F2(function(decoder, event)
 function visibilityInfo()
 {
 	return (typeof _Browser_doc.hidden !== 'undefined')
-		? { __$hidden: 'hidden', __$change: 'visibilitychange' }
+		? { hidden: 'hidden', change: 'visibilitychange' }
 		:
 	(typeof _Browser_doc.mozHidden !== 'undefined')
-		? { __$hidden: 'mozHidden', __$change: 'mozvisibilitychange' }
+		? { hidden: 'mozHidden', change: 'mozvisibilitychange' }
 		:
 	(typeof _Browser_doc.msHidden !== 'undefined')
-		? { __$hidden: 'msHidden', __$change: 'msvisibilitychange' }
+		? { hidden: 'msHidden', change: 'msvisibilitychange' }
 		:
 	(typeof _Browser_doc.webkitHidden !== 'undefined')
-		? { __$hidden: 'webkitHidden', __$change: 'webkitvisibilitychange' }
-		: { __$hidden: 'hidden', __$change: 'visibilitychange' };
+		? { hidden: 'webkitHidden', change: 'webkitvisibilitychange' }
+		: { hidden: 'hidden', change: 'visibilitychange' };
 }
 
 
@@ -477,6 +494,30 @@ var call = F2(function(functionName, id)
 
 
 // ============================================================================
+// SCROLL INTO VIEW
+// ============================================================================
+
+
+/**
+ * Scroll a DOM element into the visible area of the browser window.
+ *
+ * Looks up the element by ID and calls scrollIntoView() on it. Fails with
+ * NotFound if the element ID does not exist in the DOM.
+ *
+ * @canopy-type String -> a
+ * @name scrollIntoView
+ */
+function scrollIntoView(id)
+{
+	return _Browser_withNode(id, function(node)
+	{
+		node.scrollIntoView();
+		return _Utils_Tuple0;
+	});
+}
+
+
+// ============================================================================
 // WINDOW VIEWPORT
 // ============================================================================
 
@@ -495,12 +536,12 @@ var call = F2(function(functionName, id)
 function getViewport()
 {
 	return {
-		__$scene: _Browser_getScene(),
-		__$viewport: {
-			__$x: _Browser_window.pageXOffset,
-			__$y: _Browser_window.pageYOffset,
-			__$width: _Browser_doc.documentElement.clientWidth,
-			__$height: _Browser_doc.documentElement.clientHeight
+		scene: _Browser_getScene(),
+		viewport: {
+			x: _Browser_window.pageXOffset,
+			y: _Browser_window.pageYOffset,
+			width: _Browser_doc.documentElement.clientWidth,
+			height: _Browser_doc.documentElement.clientHeight
 		}
 	};
 }
@@ -521,8 +562,8 @@ function _Browser_getScene()
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
 	return {
-		__$width: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		__$height: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		width: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
+		height: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
 	};
 }
 
@@ -566,15 +607,15 @@ function getViewportOf(id)
 	return _Browser_withNode(id, function(node)
 	{
 		return {
-			__$scene: {
-				__$width: node.scrollWidth,
-				__$height: node.scrollHeight
+			scene: {
+				width: node.scrollWidth,
+				height: node.scrollHeight
 			},
-			__$viewport: {
-				__$x: node.scrollLeft,
-				__$y: node.scrollTop,
-				__$width: node.clientWidth,
-				__$height: node.clientHeight
+			viewport: {
+				x: node.scrollLeft,
+				y: node.scrollTop,
+				width: node.clientWidth,
+				height: node.clientHeight
 			}
 		};
 	});
@@ -626,18 +667,18 @@ function getElement(id)
 		var x = _Browser_window.pageXOffset;
 		var y = _Browser_window.pageYOffset;
 		return {
-			__$scene: _Browser_getScene(),
-			__$viewport: {
-				__$x: x,
-				__$y: y,
-				__$width: _Browser_doc.documentElement.clientWidth,
-				__$height: _Browser_doc.documentElement.clientHeight
+			scene: _Browser_getScene(),
+			viewport: {
+				x: x,
+				y: y,
+				width: _Browser_doc.documentElement.clientWidth,
+				height: _Browser_doc.documentElement.clientHeight
 			},
-			__$element: {
-				__$x: x + rect.left,
-				__$y: y + rect.top,
-				__$width: rect.width,
-				__$height: rect.height
+			element: {
+				x: x + rect.left,
+				y: y + rect.top,
+				width: rect.width,
+				height: rect.height
 			}
 		};
 	});

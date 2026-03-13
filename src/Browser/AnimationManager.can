@@ -2,6 +2,7 @@ effect module Browser.AnimationManager where { subscription = MySub } exposing
     ( onAnimationFrame
     , onAnimationFrameDelta
     , MySub(..), subMap
+    , State
     )
 
 {-| Internal effect module that manages animation frame subscriptions.
@@ -78,25 +79,30 @@ init =
 
 
 onEffects : Platform.Router msg Int -> List (MySub msg) -> State msg -> Task Never (State msg)
-onEffects router subs { request, oldTime } =
-    case ( request, subs ) of
-        ( Nothing, [] ) ->
-            init
+onEffects router subs state =
+    onEffectsHelp router subs state.request state.oldTime
 
-        ( Just pid, [] ) ->
-            Process.kill pid
-                |> Task.andThen (\_ -> init)
 
-        ( Nothing, _ ) ->
-            Process.spawn (Task.andThen (Platform.sendToSelf router) rAF)
-                |> Task.andThen
-                    (\pid ->
-                        now
-                            |> Task.andThen (\time -> Task.succeed (State subs (Just pid) time))
-                    )
+onEffectsHelp : Platform.Router msg Int -> List (MySub msg) -> Maybe Process.Id -> Int -> Task Never (State msg)
+onEffectsHelp router subs request oldTime =
+    case request of
+        Nothing ->
+            case subs of
+                [] ->
+                    init
 
-        ( Just _, _ ) ->
-            Task.succeed (State subs request oldTime)
+                _ ->
+                    Process.spawn (Task.andThen (Platform.sendToSelf router) rAF)
+                        |> Task.andThen (initWithPid subs)
+
+        Just pid ->
+            case subs of
+                [] ->
+                    Process.kill pid
+                        |> Task.andThen (\_ -> init)
+
+                _ ->
+                    Task.succeed (State subs request oldTime)
 
 
 onSelfMsg : Platform.Router msg Int -> Int -> State msg -> Task Never (State msg)
@@ -111,11 +117,33 @@ onSelfMsg router newTime { subs, oldTime } =
                     Platform.sendToApp router (tagger (toFloat (newTime - oldTime)))
     in
     Process.spawn (Task.andThen (Platform.sendToSelf router) rAF)
-        |> Task.andThen
-            (\pid ->
-                Task.sequence (List.map send subs)
-                    |> Task.andThen (\_ -> Task.succeed (State subs (Just pid) newTime))
-            )
+        |> Task.andThen (updateWithPid send subs newTime)
+
+
+{-| Initialize the animation state with a new process ID and the current time. -}
+initWithPid : List (MySub msg) -> Process.Id -> Task Never (State msg)
+initWithPid subs pid =
+    now
+        |> Task.andThen (makeState subs pid)
+
+
+{-| Create the state from subs, pid, and current time. -}
+makeState : List (MySub msg) -> Process.Id -> Int -> Task Never (State msg)
+makeState subs pid time =
+    Task.succeed (State subs (Just pid) time)
+
+
+{-| After spawning a new animation frame request, send to all subscribers and build new state. -}
+updateWithPid : (MySub msg -> Task Never ()) -> List (MySub msg) -> Int -> Process.Id -> Task Never (State msg)
+updateWithPid send subs newTime pid =
+    Task.sequence (List.map send subs)
+        |> Task.andThen (makeNewState subs pid newTime)
+
+
+{-| Build the new state after sending to all subscribers, discarding the sequence result. -}
+makeNewState : List (MySub msg) -> Process.Id -> Int -> a -> Task Never (State msg)
+makeNewState subs pid newTime _ =
+    Task.succeed (State subs (Just pid) newTime)
 
 
 rAF : Task x Int

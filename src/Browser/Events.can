@@ -3,8 +3,10 @@ effect module Browser.Events where { subscription = MySub } exposing
   , onKeyPress, onKeyDown, onKeyUp
   , onClick, onMouseMove, onMouseDown, onMouseUp
   , onResize, onVisibilityChange, Visibility(..)
+  , onScroll, onBeforeUnload, onOnline, onOffline
   , withHidden, nodeToKey, addKey, Node(..), MySub(..)
   , subMap
+  , toMessage, State, Event
   )
 
 {-| In JavaScript, information about the root of an HTML document is held in
@@ -14,7 +16,7 @@ listeners on those objects for the following topics: [animation](#animation),
 
 If there is something else you need, use [ports] to do it in JavaScript!
 
-[ports]: https://guide.elm-lang.org/interop/ports.html
+[ports]: https://canopy-lang.org/guide/interop/ports.html
 
 
 # Animation
@@ -35,6 +37,21 @@ If there is something else you need, use [ports] to do it in JavaScript!
 # Window
 
 @docs onResize, onVisibilityChange, Visibility
+
+
+# Scroll
+
+@docs onScroll
+
+
+# Lifecycle
+
+@docs onBeforeUnload
+
+
+# Connectivity
+
+@docs onOnline, onOffline
 
 -}
 
@@ -85,7 +102,7 @@ not rely on this for arrow keys.
 **Note:** Check out [this advice][note] to learn more about decoding key codes.
 It is more complicated than it should be.
 
-[note]: https://github.com/elm/browser/blob/1.0.2/notes/keyboard.md
+[note]: https://canopy-lang.org/docs/notes/keyboard.md
 
 -}
 onKeyPress : Decode.Decoder msg -> Sub msg
@@ -100,7 +117,7 @@ or `d` at any given time.
 **Note:** Check out [this advice][note] to learn more about decoding key codes.
 It is more complicated than it should be.
 
-[note]: https://github.com/elm/browser/blob/1.0.2/notes/keyboard.md
+[note]: https://canopy-lang.org/docs/notes/keyboard.md
 
 -}
 onKeyDown : Decode.Decoder msg -> Sub msg
@@ -151,7 +168,7 @@ onClick =
 You could use this to implement resizable panels like in Canopy's online code
 editor. Check out the example implementation [here][drag].
 
-[drag]: https://github.com/elm/browser/blob/1.0.2/examples/src/Drag.elm
+[drag]: https://canopy-lang.org/docs/examples/Drag.can
 
 **Note:** Unsubscribe if you do not need these events! Running code on every
 single mouse movement can be very costly, and it is recommended to only
@@ -245,6 +262,93 @@ type Visibility
 
 
 
+-- SCROLL
+
+
+{-| Subscribe to scroll events on the window. Fires whenever the user scrolls
+the page.
+
+    import Browser.Events as Events
+
+    type Msg = UserScrolled
+
+    subscriptions : model -> Sub Msg
+    subscriptions _ =
+        Events.onScroll UserScrolled
+
+**Note:** Scroll events fire very frequently. Consider debouncing or
+throttling in your update function.
+-}
+onScroll : msg -> Sub msg
+onScroll msg =
+  on Window "scroll" (Decode.succeed msg)
+
+
+
+-- LIFECYCLE
+
+
+{-| Subscribe to the `beforeunload` event. The `String` returned by your
+function is used as the confirmation message shown to the user when they
+try to leave the page. Returning an empty string allows the navigation
+to proceed without a prompt.
+
+    import Browser.Events as Events
+
+    type Msg = AttemptedLeave
+
+    subscriptions : model -> Sub Msg
+    subscriptions model =
+        if model.hasUnsavedChanges then
+            Events.onBeforeUnload AttemptedLeave
+        else
+            Sub.none
+
+**Note:** Modern browsers ignore the custom message and show a generic
+prompt, but the event must be handled to trigger the prompt at all.
+-}
+onBeforeUnload : msg -> Sub msg
+onBeforeUnload msg =
+  on Window "beforeunload" (Decode.succeed msg)
+
+
+
+-- CONNECTIVITY
+
+
+{-| Subscribe to the `online` event, which fires when the browser regains
+network connectivity.
+
+    import Browser.Events as Events
+
+    type Msg = BackOnline
+
+    subscriptions : model -> Sub Msg
+    subscriptions _ =
+        Events.onOnline BackOnline
+-}
+onOnline : msg -> Sub msg
+onOnline msg =
+  on Window "online" (Decode.succeed msg)
+
+
+{-| Subscribe to the `offline` event, which fires when the browser loses
+network connectivity.
+
+    import Browser.Events as Events
+
+    type Msg = WentOffline
+
+    subscriptions : model -> Sub Msg
+    subscriptions _ =
+        Events.onOffline WentOffline
+-}
+onOffline : msg -> Sub msg
+onOffline msg =
+  on Window "offline" (Decode.succeed msg)
+
+
+
 -- SUBSCRIPTIONS
 
 
@@ -291,7 +395,13 @@ type alias Event =
 onSelfMsg : Platform.Router msg Event -> Event -> State msg -> Task Never (State msg)
 onSelfMsg router { key, event } state =
   Task.sequence (List.map (Platform.sendToApp router) (List.filterMap (toMessage key event) state.subs))
-    |> Task.andThen (\_ -> Task.succeed state)
+    |> Task.andThen (preserveState state)
+
+
+{-| Return the current state unchanged, discarding the previous task result. -}
+preserveState : State msg -> a -> Task Never (State msg)
+preserveState state _ =
+  Task.succeed state
 
 
 {-| Extract a message from a subscription if its key matches the event key. -}
@@ -312,8 +422,20 @@ onEffects router subs state =
       Dict.merge stepLeft stepBoth (stepRight router) state.pids (Dict.fromList newSubs) ([], Dict.empty, [])
   in
   Task.sequence (List.map Process.kill deadPids)
-    |> Task.andThen (\_ -> Task.sequence makeNewPids)
-    |> Task.andThen (\pids -> Task.succeed (State newSubs (Dict.union livePids (Dict.fromList pids))))
+    |> Task.andThen (spawnNewPids makeNewPids)
+    |> Task.andThen (buildNewState newSubs livePids)
+
+
+{-| After killing dead processes, spawn all new event listener processes. -}
+spawnNewPids : List (Task Never ( String, Process.Id )) -> a -> Task Never (List ( String, Process.Id ))
+spawnNewPids makeNewPids _ =
+  Task.sequence makeNewPids
+
+
+{-| Build the new state from the spawned process IDs, merging with existing live processes. -}
+buildNewState : List ( String, MySub msg ) -> Dict.Dict String Process.Id -> List ( String, Process.Id ) -> Task Never (State msg)
+buildNewState newSubs livePids pids =
+  Task.succeed (State newSubs (Dict.union livePids (Dict.fromList pids)))
 
 
 {-| Merge step for subscriptions that have been removed: mark the process for killing. -}
