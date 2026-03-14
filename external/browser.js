@@ -35,8 +35,7 @@ var element = F4(function(impl, flagDecoder, debugMetadata, args)
 			return _Browser_makeAnimator(initialModel, function(model)
 			{
 				var nextNode = view(model);
-				var patches = _VirtualDom_diff(currNode, nextNode);
-				domNode = _VirtualDom_applyPatches(domNode, currNode, patches, sendToApp);
+				domNode = _VirtualDom_update(domNode, currNode, nextNode, sendToApp);
 				currNode = nextNode;
 			});
 		}
@@ -75,13 +74,12 @@ var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
 			var currNode = _VirtualDom_virtualize(bodyNode);
 			return _Browser_makeAnimator(initialModel, function(model)
 			{
-				_VirtualDom_divertHrefToApp = divertHrefToApp;
+				_VirtualDom_divertHrefToApp_push(divertHrefToApp);
 				var doc = view(model);
 				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
-				var patches = _VirtualDom_diff(currNode, nextNode);
-				bodyNode = _VirtualDom_applyPatches(bodyNode, currNode, patches, sendToApp);
+				bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
 				currNode = nextNode;
-				_VirtualDom_divertHrefToApp = 0;
+				_VirtualDom_divertHrefToApp_pop();
 				(title !== doc.title) && (_VirtualDom_doc.title = title = doc.title);
 			});
 		}
@@ -176,7 +174,22 @@ function _Browser_safeDraw(draw, model)
 var application = F2(function(urlFromString, impl)
 {
 	function getUrl() {
-		return urlFromString(_VirtualDom_doc.location.href).a || _Debug_crash(1);
+		var parsed = urlFromString(_VirtualDom_doc.location.href);
+		if (parsed.a) { return parsed.a; }
+
+		// Graceful fallback: construct a minimal Url record from location properties
+		// rather than crashing the entire application on parse failure.
+		var loc = _VirtualDom_doc.location;
+		var protocol = loc.protocol === 'https:' ? (__canopy_debug ? { $: 'Https' } : { $: 1 }) : (__canopy_debug ? { $: 'Http' } : { $: 0 });
+		var port_ = loc.port ? _Maybe_Just(parseInt(loc.port, 10)) : _Maybe_Nothing;
+		return {
+			protocol: protocol,
+			host: loc.hostname || 'localhost',
+			port_: port_,
+			path: loc.pathname || '/',
+			query: loc.search ? _Maybe_Just(loc.search.slice(1)) : _Maybe_Nothing,
+			fragment: loc.hash ? _Maybe_Just(loc.hash.slice(1)) : _Maybe_Nothing
+		};
 	}
 
 	var onUrlChange = impl.onUrlChange;

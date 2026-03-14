@@ -1,0 +1,124 @@
+module Main exposing (main, Model)
+
+{-| A headless Platform.worker that exercises Browser.Events and Time effect
+managers via subscriptions, and the Task effect manager via commands.
+No DOM rendering needed — effect managers still run.
+
+The subscriptions change based on model state to exercise the effect manager's
+full lifecycle: stepRight (new subs), stepBoth (persisted subs), and
+stepLeft (removed subs) via Dict.merge inside onEffects.
+-}
+
+import Browser.Events as Events
+import Json.Decode as Decode
+import Platform
+import Task
+import Time
+
+
+type alias Model =
+    { count : Int
+    , phase : Int
+    }
+
+
+type Msg
+    = KeyDown
+    | MouseClicked
+    | WindowResized Int Int
+    | AnimFrame Time.Posix
+    | AnimDelta Float
+    | VisibilityChanged Events.Visibility
+    | Tick Time.Posix
+    | GotTime Time.Posix
+    | Scrolled
+    | BeforeUnload
+    | Online
+    | Offline
+
+
+main : Program () Model Msg
+main =
+    Platform.worker
+        { init = init
+        , update = update
+        , subscriptions = subscriptions
+        }
+
+
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { count = 0
+      , phase = 0
+      }
+    , Task.perform GotTime Time.now
+    )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        KeyDown ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        MouseClicked ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        WindowResized _ _ ->
+            ( model, Cmd.none )
+
+        AnimFrame _ ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        AnimDelta _ ->
+            ( model, Cmd.none )
+
+        VisibilityChanged _ ->
+            ( model, Cmd.none )
+
+        Tick _ ->
+            ( { model | count = model.count + 1 }, Cmd.none )
+
+        GotTime _ ->
+            ( { model | phase = 1 }, Cmd.none )
+
+        Scrolled ->
+            ( model, Cmd.none )
+
+        BeforeUnload ->
+            ( model, Cmd.none )
+
+        Online ->
+            ( model, Cmd.none )
+
+        Offline ->
+            ( model, Cmd.none )
+
+
+{-| Subscriptions change based on the phase to exercise the effect manager's
+Dict.merge lifecycle: initial subs trigger stepRight, subsequent updates with
+the same subs trigger stepBoth, and removing subs triggers stepLeft. -}
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if model.phase > 0 then
+        -- Phase 2: reduced subs — triggers stepLeft for removed event listeners
+        Sub.batch
+            [ Events.onAnimationFrame AnimFrame
+            , Events.onAnimationFrameDelta AnimDelta
+            , Events.onScroll Scrolled
+            ]
+    else
+        -- Phase 1: full subs — triggers stepRight initially, stepBoth on updates
+        Sub.batch
+            [ Events.onKeyDown (Decode.succeed KeyDown)
+            , Events.onClick (Decode.succeed MouseClicked)
+            , Events.onResize WindowResized
+            , Events.onAnimationFrame AnimFrame
+            , Events.onAnimationFrameDelta AnimDelta
+            , Events.onVisibilityChange VisibilityChanged
+            , Events.onScroll Scrolled
+            , Events.onBeforeUnload BeforeUnload
+            , Events.onOnline Online
+            , Events.onOffline Offline
+            , Time.every 1000 Tick
+            ]

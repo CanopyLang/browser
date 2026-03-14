@@ -1,0 +1,41 @@
+module TestHelper exposing
+    ( dispatchOnDocument
+    , dispatchOnWindow
+    , dispatchKeyEvent
+    )
+
+{-| Helpers for browser integration tests that need to dispatch synthetic
+DOM events. These cause Browser.Events effect manager code paths to execute
+that only run when real DOM events fire (onSelfMsg, spawn callback).
+-}
+
+foreign import javascript "external/test-helper.js" as TestHelperFFI
+import Task exposing (Task)
+
+
+{-| Dispatch a synthetic DOM event on the document object.
+Useful for triggering event subscriptions like onKeyDown, onClick, etc.
+The Never error type from the FFI is mapped away to allow use in any Task chain.
+-}
+dispatchOnDocument : String -> Task x ()
+dispatchOnDocument eventName =
+    TestHelperFFI.dispatchOnDocument eventName
+        |> Task.mapError never
+
+
+{-| Dispatch a synthetic DOM event on the window object.
+Useful for triggering event subscriptions like onResize, onScroll, etc.
+-}
+dispatchOnWindow : String -> Task x ()
+dispatchOnWindow eventName =
+    TestHelperFFI.dispatchOnWindow eventName
+        |> Task.mapError never
+
+
+{-| Dispatch a synthetic KeyboardEvent on the document with a specific key value.
+Useful for testing keyboard event subscriptions that decode key information.
+-}
+dispatchKeyEvent : String -> String -> Task x ()
+dispatchKeyEvent eventName key =
+    TestHelperFFI.dispatchKeyEvent eventName key
+        |> Task.mapError never

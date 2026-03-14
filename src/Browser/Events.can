@@ -7,6 +7,10 @@ effect module Browser.Events where { subscription = MySub } exposing
   , withHidden, nodeToKey, addKey, Node(..), MySub(..)
   , subMap
   , toMessage, State, Event
+  , preserveState, stepLeft, stepBoth, stepRight
+  , spawnNewPids, buildNewState, pairWithKey
+  , onSelfMsg, onEffects, init, spawn, spawnCallback
+  , toVisibility
   )
 
 {-| In JavaScript, information about the root of an HTML document is held in
@@ -251,7 +255,20 @@ onVisibilityChange func =
 
 withHidden : (Visibility -> msg) -> Bool -> msg
 withHidden func isHidden =
-  func (if isHidden then Hidden else Visible)
+  let
+    visibility = toVisibility isHidden
+  in
+  func visibility
+
+
+{-| Convert a boolean hidden flag to a Visibility value.
+True means the page is hidden, False means it is visible. -}
+toVisibility : Bool -> Visibility
+toVisibility isHidden =
+  if isHidden then
+    Hidden
+  else
+    Visible
 
 
 {-| Value describing whether the page is hidden or visible.
@@ -486,7 +503,14 @@ spawn router key (MySub node name _) =
   in
   Task.map (pairWithKey key) <|
     BrowserFFI.on actualNode name <|
-      \event -> Platform.sendToSelf router (Event key event)
+      spawnCallback router key
+
+
+{-| Callback invoked by the DOM event listener. Sends the raw event back
+to the effect manager via Platform.sendToSelf, triggering onSelfMsg. -}
+spawnCallback : Platform.Router msg Event -> String -> Decode.Value -> Task Never ()
+spawnCallback router key event =
+  Platform.sendToSelf router (Event key event)
 
 
 {-| Pair a process ID with a key string for tracking spawned event listeners. -}

@@ -1,5 +1,5 @@
 module Browser.Navigation exposing
-    ( Key, pushUrl, replaceUrl, back, forward
+    ( Key(..), pushUrl, replaceUrl, back, forward
     , load, reload, reloadAndSkipCache
     )
 

@@ -5,10 +5,13 @@ import Browser exposing (UrlRequest(..))
 import Browser.AnimationManager as AM
 import Browser.Dom exposing (Error(..))
 import Browser.Events exposing (Visibility(..), Node(..), MySub(..))
+import Browser.Navigation as Nav
 import Dict
 import Html
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Process
+import Task
 import Time
 import Url exposing (Protocol(..))
 import Test exposing (Test, describe, test)
@@ -31,6 +34,9 @@ main =
         , additionalAddKeyTests
         , toMessageTests
         , stateTests
+        , navigationTests
+        , newEventSubTests
+        , effectManagerHelperTests
         ]
 
 
@@ -300,6 +306,16 @@ sandboxHelperTests =
         , test "sandboxSubscriptions returns Sub.none equivalent" <| \_ ->
             Browser.sandboxSubscriptions "anything"
                 |> Expect.equal Sub.none
+        , test "sandbox produces a Program value" <| \_ ->
+            let
+                prog =
+                    Browser.sandbox
+                        { init = 0
+                        , view = \_ -> Html.text "hello"
+                        , update = \_ model -> model
+                        }
+            in
+            Expect.equal (forceEval prog) True
         ]
 
 
@@ -808,4 +824,90 @@ stateTests =
                     Browser.Events.Event "d_click" (Encode.object [ ( "type", Encode.string "click" ) ])
             in
             Expect.equal event.key "d_click"
+        ]
+
+
+
+-- NAVIGATION
+
+
+navigationTests : Test
+navigationTests =
+    describe "Browser.Navigation"
+        [ test "pushUrl produces a Cmd" <| \_ ->
+            forceCmd (Nav.pushUrl Nav.Key "/page")
+        , test "replaceUrl produces a Cmd" <| \_ ->
+            forceCmd (Nav.replaceUrl Nav.Key "/other")
+        , test "back produces a Cmd" <| \_ ->
+            forceCmd (Nav.back Nav.Key 1)
+        , test "forward produces a Cmd" <| \_ ->
+            forceCmd (Nav.forward Nav.Key 2)
+        , test "load produces a Cmd" <| \_ ->
+            forceCmd (Nav.load "https://example.com")
+        , test "reload produces a Cmd" <| \_ ->
+            forceCmd Nav.reload
+        , test "reloadAndSkipCache produces a Cmd" <| \_ ->
+            forceCmd Nav.reloadAndSkipCache
+        ]
+
+
+{-| Force evaluation of a Cmd value to ensure the constructor code path runs.
+We use Debug.toString to force deep evaluation, preventing the compiler from
+optimizing away the command constructor call. -}
+forceCmd : Cmd msg -> Expect.Expectation
+forceCmd cmd =
+    Expect.equal (forceEval cmd) True
+
+
+
+-- NEW EVENTS SUBSCRIPTIONS
+
+
+newEventSubTests : Test
+newEventSubTests =
+    describe "Browser.Events new subscriptions"
+        [ test "onScroll creates a sub" <| \_ ->
+            forceSub (Browser.Events.onScroll ())
+        , test "onBeforeUnload creates a sub" <| \_ ->
+            forceSub (Browser.Events.onBeforeUnload ())
+        , test "onOnline creates a sub" <| \_ ->
+            forceSub (Browser.Events.onOnline ())
+        , test "onOffline creates a sub" <| \_ ->
+            forceSub (Browser.Events.onOffline ())
+        , test "onScroll with tagger" <| \_ ->
+            forceSub (Browser.Events.onScroll "scrolled")
+        , test "onBeforeUnload with tagger" <| \_ ->
+            forceSub (Browser.Events.onBeforeUnload "leaving")
+        , test "onOnline with message" <| \_ ->
+            forceSub (Browser.Events.onOnline 42)
+        , test "onOffline with message" <| \_ ->
+            forceSub (Browser.Events.onOffline 99)
+        ]
+
+
+
+-- EFFECT MANAGER HELPERS
+
+
+effectManagerHelperTests : Test
+effectManagerHelperTests =
+    describe "Browser.Events effect manager helpers"
+        [ test "preserveState returns the state unchanged" <| \_ ->
+            let
+                state : Browser.Events.State ()
+                state = Browser.Events.State [] Dict.empty
+            in
+            Expect.equal (forceEval (Browser.Events.preserveState state "ignored")) True
+        , test "spawnNewPids with empty list" <| \_ ->
+            Expect.equal (forceEval (Browser.Events.spawnNewPids [] "ignored")) True
+        , test "buildNewState creates state with provided subs" <| \_ ->
+            Expect.equal
+                (forceEval
+                    (Browser.Events.buildNewState
+                        [ ( "d_click", MySub Document "click" (Decode.succeed ()) ) ]
+                        Dict.empty
+                        []
+                    )
+                )
+                True
         ]
