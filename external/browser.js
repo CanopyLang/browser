@@ -362,10 +362,10 @@ var decodeEvent = F2(function(decoder, event)
  * returning a record with `hidden` (the property name) and `change` (the
  * event name). Checks standard, moz, ms, and webkit prefixes.
  *
- * @canopy-type () -> a
+ * @canopy-type () -> { hidden : String, change : String }
  * @name visibilityInfo
  */
-function visibilityInfo()
+function visibilityInfo(_v)
 {
 	return (typeof _Browser_doc.hidden !== 'undefined')
 		? { hidden: 'hidden', change: 'visibilitychange' }
@@ -394,10 +394,10 @@ function visibilityInfo()
  * (in milliseconds since epoch) on the next animation frame. The binding
  * provides a cancellation function that calls cancelAnimationFrame.
  *
- * @canopy-type () -> a
+ * @canopy-type () -> Task x Int
  * @name rAF
  */
-function rAF()
+function rAF(_v)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -419,10 +419,10 @@ function rAF()
  * Used by the animation manager to capture the initial time when starting
  * animation frame subscriptions.
  *
- * @canopy-type () -> a
+ * @canopy-type () -> Task x Int
  * @name now
  */
-function now()
+function now(_v)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -543,10 +543,10 @@ function scrollIntoView(id)
  * current scroll offset. Scene size is the maximum of body and
  * documentElement measurements.
  *
- * @canopy-type () -> a
+ * @canopy-type () -> { scene : { width : Float, height : Float }, viewport : { x : Float, y : Float, width : Float, height : Float } }
  * @name getViewport
  */
-function getViewport()
+function getViewport(_v)
 {
 	return {
 		scene: _Browser_getScene(),
@@ -567,10 +567,10 @@ function getViewport()
  * width/height measurements from document.body and document.documentElement.
  * This accounts for browser differences in how they report document size.
  *
- * @canopy-type () -> a
+ * @canopy-type () -> { width : Float, height : Float }
  * @name getScene
  */
-function _Browser_getScene()
+function _Browser_getScene(_v)
 {
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
@@ -779,3 +779,71 @@ var doc = _Browser_doc;
  * @name window
  */
 var window_ = _Browser_window;
+
+
+// ============================================================================
+// DEBUGGER POPUP SUPPORT
+// ============================================================================
+
+
+/**
+ * Open a debugger popup window with correct styling for dark mode browsers.
+ *
+ * In Firefox (and other browsers that respect prefers-color-scheme for
+ * about:blank), the debugger popup was rendered with white text on a dark
+ * background, making it unreadable. This function explicitly sets the popup
+ * document's background-color to white and text color to black, and sets
+ * color-scheme to "light" to prevent the browser from applying dark mode
+ * styles to the debugger content.
+ *
+ * @canopy-type String -> Int -> Int -> Window
+ * @name openDebuggerPopup
+ */
+function openDebuggerPopup(title, width, height)
+{
+	var w = width || 900;
+	var h = height || 600;
+	var popup = _Browser_window.open('', '', 'width=' + w + ',height=' + h);
+
+	if (popup && popup.document)
+	{
+		var doc = popup.document;
+		doc.title = title || 'Canopy Debugger';
+
+		// Fix dark mode rendering: explicitly set light background and text
+		// colors on the popup document. Without this, Firefox's about:blank
+		// inherits the OS dark mode preference, producing white text on a
+		// dark background that is unreadable with the debugger's own styling.
+		doc.documentElement.style.cssText = 'color-scheme: light; background-color: white; color: black;';
+		doc.body.style.cssText = 'background-color: white; color: black; margin: 0; font-family: monospace;';
+	}
+
+	return popup;
+}
+
+
+/**
+ * Render debugger content into a popup window with dark mode protection.
+ *
+ * Takes an existing popup window reference and HTML content string, and
+ * writes the content with explicit light-mode styling to prevent dark
+ * mode interference.
+ *
+ * @canopy-type Window -> String -> ()
+ * @name renderDebuggerPopup
+ */
+function renderDebuggerPopup(popup, htmlContent)
+{
+	if (!popup || popup.closed) { return; }
+
+	var doc = popup.document;
+	doc.open();
+	doc.write(
+		'<!DOCTYPE html><html style="color-scheme: light; background-color: white; color: black;">' +
+		'<head><title>Canopy Debugger</title></head>' +
+		'<body style="background-color: white; color: black; margin: 0; font-family: monospace;">' +
+		htmlContent +
+		'</body></html>'
+	);
+	doc.close();
+}
