@@ -116,7 +116,7 @@ var _Browser_requestAnimationFrame =
  */
 function _Browser_makeAnimator(model, draw)
 {
-	draw(model);
+	_Browser_safeDraw(draw, model);
 
 	var state = 0; /* NO_REQUEST */
 
@@ -205,7 +205,8 @@ var application = F2(function(urlFromString, impl)
 
 			return F2(function(domNode, event)
 			{
-				if (!domNode.hasAttribute('href'))
+				var href = domNode.getAttribute('href');
+				if (!href || href === '')
 				{
 					return;
 				}
