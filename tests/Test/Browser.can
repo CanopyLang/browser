@@ -6,6 +6,7 @@ import Browser.AnimationManager as AM
 import Browser.Dom exposing (Error(..))
 import Browser.Events exposing (Visibility(..), Node(..), MySub(..))
 import Browser.Navigation as Nav
+import Browser.Window as Window
 import Dict
 import Html
 import Json.Decode as Decode
@@ -37,6 +38,8 @@ main =
         , navigationTests
         , newEventSubTests
         , effectManagerHelperTests
+        , onMediaQueryTests
+        , browserWindowTests
         ]
 
 
@@ -910,4 +913,62 @@ effectManagerHelperTests =
                     )
                 )
                 True
+        ]
+
+
+
+-- ON MEDIA QUERY
+
+
+onMediaQueryTests : Test
+onMediaQueryTests =
+    describe "Browser.Events.onMediaQuery"
+        [ test "creates a sub" <| \_ ->
+            forceSub (Browser.Events.onMediaQuery "(max-width: 768px)" (\_ -> ()))
+        , test "nodeToKey for MediaQuery includes query string" <| \_ ->
+            Expect.equal
+                "mq_(max-width: 768px)"
+                (Browser.Events.nodeToKey (MediaQuery "(max-width: 768px)"))
+        , test "addKey uses mq_ prefix" <| \_ ->
+            let
+                sub =
+                    MySub (MediaQuery "(min-width: 1024px)") "change" (Decode.succeed ())
+                ( key, _ ) =
+                    Browser.Events.addKey sub
+            in
+            Expect.equal "mq_(min-width: 1024px)change" key
+        , test "subMap works for media query sub" <| \_ ->
+            let
+                sub =
+                    MySub (MediaQuery "(prefers-color-scheme: dark)") "change" (Decode.succeed 1)
+                mapped =
+                    Browser.Events.subMap (\n -> n + 1) sub
+            in
+            Expect.equal (forceEval mapped) True
+        ]
+
+
+
+-- BROWSER WINDOW
+
+
+browserWindowTests : Test
+browserWindowTests =
+    describe "Browser.Window"
+        [ test "setTitle returns a Task" <| \_ ->
+            Expect.equal (forceEval (Window.setTitle "Test")) True
+        , test "getTitle is a Task" <| \_ ->
+            Expect.equal (forceEval Window.getTitle) True
+        , test "requestFullscreen returns a Task" <| \_ ->
+            Expect.equal (forceEval (Window.requestFullscreen "my-video")) True
+        , test "exitFullscreen is a Task" <| \_ ->
+            Expect.equal (forceEval Window.exitFullscreen) True
+        , test "lockPointer returns a Task" <| \_ ->
+            Expect.equal (forceEval (Window.lockPointer "canvas")) True
+        , test "unlockPointer is a Task" <| \_ ->
+            Expect.equal (forceEval Window.unlockPointer) True
+        , test "setScrollRestoration Auto returns a Task" <| \_ ->
+            Expect.equal (forceEval (Window.setScrollRestoration Window.Auto)) True
+        , test "setScrollRestoration Manual returns a Task" <| \_ ->
+            Expect.equal (forceEval (Window.setScrollRestoration Window.Manual)) True
         ]

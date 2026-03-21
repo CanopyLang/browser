@@ -1,0 +1,183 @@
+module Browser.Window exposing
+    ( setTitle
+    , getTitle
+    , requestFullscreen
+    , exitFullscreen
+    , lockPointer
+    , unlockPointer
+    , setScrollRestoration
+    , ScrollRestoration(..)
+    )
+
+{-| Window-level APIs for managing document title, fullscreen, pointer lock,
+and scroll restoration.
+
+All functions return a [`Task`][task] so they can be chained and sequenced
+with other asynchronous operations.
+
+[task]: /packages/canopy/core/latest/Task
+
+
+# Document Title
+
+@docs setTitle, getTitle
+
+
+# Fullscreen
+
+@docs requestFullscreen, exitFullscreen
+
+
+# Pointer Lock
+
+@docs lockPointer, unlockPointer
+
+
+# Scroll Restoration
+
+@docs setScrollRestoration, ScrollRestoration
+
+-}
+
+import Task exposing (Task)
+
+foreign import javascript "external/browser-window.js" as WindowFFI
+
+
+
+-- DOCUMENT TITLE
+
+
+{-| Set the document title shown in the browser tab.
+
+    import Browser.Window as Window
+    import Task
+
+    type Msg = NoOp
+
+    updateTitle : String -> Cmd Msg
+    updateTitle title =
+        Task.perform (\_ -> NoOp) (Window.setTitle title)
+
+-}
+setTitle : String -> Task x ()
+setTitle =
+    WindowFFI.setTitle
+
+
+{-| Get the current document title.
+
+    import Browser.Window as Window
+    import Task
+
+    type Msg = GotTitle String
+
+    readTitle : Cmd Msg
+    readTitle =
+        Task.perform GotTitle Window.getTitle
+
+-}
+getTitle : Task x String
+getTitle =
+    WindowFFI.getTitle
+
+
+
+-- FULLSCREEN
+
+
+{-| Request fullscreen mode for the element with the given ID.
+
+The browser may deny the request if it was not triggered by a user gesture
+(e.g. a button click). In that case the call is silently ignored.
+
+    import Browser.Window as Window
+    import Task
+
+    type Msg = NoOp
+
+    goFullscreen : Cmd Msg
+    goFullscreen =
+        Task.perform (\_ -> NoOp) (Window.requestFullscreen "video-player")
+
+-}
+requestFullscreen : String -> Task x ()
+requestFullscreen =
+    WindowFFI.requestFullscreen
+
+
+{-| Exit fullscreen mode.
+
+If the document is not in fullscreen mode, this is a no-op.
+
+-}
+exitFullscreen : Task x ()
+exitFullscreen =
+    WindowFFI.exitFullscreen
+
+
+
+-- POINTER LOCK
+
+
+{-| Lock the mouse pointer to the element with the given ID.
+
+The browser may deny the request if it was not triggered by a user gesture.
+In that case the call is silently ignored.
+
+Pointer lock is commonly used in first-person games and 3D editors where
+unlimited mouse movement is needed without the cursor leaving the window.
+
+-}
+lockPointer : String -> Task x ()
+lockPointer =
+    WindowFFI.lockPointer
+
+
+{-| Release the pointer lock.
+
+If the pointer is not currently locked, this is a no-op.
+
+-}
+unlockPointer : Task x ()
+unlockPointer =
+    WindowFFI.unlockPointer
+
+
+
+-- SCROLL RESTORATION
+
+
+{-| Control how the browser restores scroll position when navigating through
+history.
+
+- `Auto` — the browser automatically restores the scroll position (default).
+- `Manual` — scroll restoration is disabled; your app controls it. Useful
+  for single-page apps that want to scroll to the top on every navigation.
+
+-}
+type ScrollRestoration
+    = Auto
+    | Manual
+
+
+{-| Set the scroll restoration behaviour.
+
+    import Browser.Window as Window
+    import Task
+
+    type Msg = NoOp
+
+    disableScrollRestoration : Cmd Msg
+    disableScrollRestoration =
+        Task.perform (\_ -> NoOp) (Window.setScrollRestoration Window.Manual)
+
+-}
+setScrollRestoration : ScrollRestoration -> Task x ()
+setScrollRestoration restoration =
+    case restoration of
+        Auto ->
+            WindowFFI.setScrollRestoration "auto"
+
+        Manual ->
+            WindowFFI.setScrollRestoration "manual"

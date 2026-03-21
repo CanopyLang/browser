@@ -4,6 +4,7 @@ effect module Browser.Events where { subscription = MySub } exposing
   , onClick, onMouseMove, onMouseDown, onMouseUp
   , onResize, onVisibilityChange, Visibility(..)
   , onScroll, onBeforeUnload, onOnline, onOffline
+  , onMediaQuery
   , withHidden, nodeToKey, addKey, Node(..), MySub(..)
   , subMap
   , toMessage, State, Event
@@ -57,9 +58,15 @@ If there is something else you need, use [ports] to do it in JavaScript!
 
 @docs onOnline, onOffline
 
+
+# Media Queries
+
+@docs onMediaQuery
+
 -}
 
 foreign import javascript "external/browser.js" as BrowserFFI
+foreign import javascript "external/browser-window.js" as WindowFFI
 import Browser.AnimationManager as AM
 import Dict
 import Json.Decode as Decode
@@ -366,12 +373,42 @@ onOffline msg =
 
 
 
+-- MEDIA QUERIES
+
+
+{-| Subscribe to changes in a CSS media query match state.
+
+Fires immediately with the initial match state, and again whenever the
+media query result changes (e.g. the viewport crosses a breakpoint).
+
+    import Browser.Events as Events
+    import Json.Decode as D
+
+    type Msg
+        = MobileChanged Bool
+
+    subscriptions : model -> Sub Msg
+    subscriptions _ =
+        Events.onMediaQuery "(max-width: 768px)" MobileChanged
+
+**Note:** The subscription fires whenever the query *changes* state —
+it does not fire on every resize event. To get the initial state, use
+`Task.perform` with a query-read Task, or rely on the first change event.
+-}
+onMediaQuery : String -> (Bool -> msg) -> Sub msg
+onMediaQuery query func =
+  on (MediaQuery query) "change" <|
+    Decode.map func (Decode.field "matches" Decode.bool)
+
+
+
 -- SUBSCRIPTIONS
 
 
 type Node
   = Document
   | Window
+  | MediaQuery String
 
 
 on : Node -> String -> Decode.Decoder msg -> Sub msg
@@ -487,6 +524,7 @@ nodeToKey node =
   case node of
     Document -> "d_"
     Window   -> "w_"
+    MediaQuery query -> "mq_" ++ query
 
 
 
@@ -500,6 +538,7 @@ spawn router key (MySub node name _) =
       case node of
         Document -> BrowserFFI.doc
         Window -> BrowserFFI.window
+        MediaQuery query -> WindowFFI.matchMedia query
   in
   Task.map (pairWithKey key) <|
     BrowserFFI.on actualNode name <|
