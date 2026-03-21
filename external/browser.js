@@ -12,34 +12,41 @@
 /**
  * Initialize an element program that renders into a specific DOM node.
  *
- * Sets up the Canopy Architecture loop: init -> view -> update, rendering into
- * the provided DOM node. Handles virtual DOM diffing and patching on each
- * model update via requestAnimationFrame batching.
+ * Accepts init, view, update, and subscriptions as individual curried
+ * arguments rather than a record. This avoids field-name minification
+ * mismatches when called from optimised Canopy builds: field names on
+ * Canopy records are renamed to short identifiers in production mode,
+ * so passing individual functions keeps the FFI boundary clean.
  *
- * @canopy-type a -> b
+ * The remaining three arguments (flagDecoder, debugMetadata, args) are
+ * supplied by the Canopy platform runtime, not by user code.
+ *
+ * @canopy-type a -> b -> c -> d -> e
  * @name element
  */
-var element = F4(function(impl, flagDecoder, debugMetadata, args)
+var element = F4(function(init, view, update, subscriptions)
 {
-	return _Platform_initialize(
-		flagDecoder,
-		args,
-		impl.init,
-		impl.update,
-		impl.subscriptions,
-		function(sendToApp, initialModel) {
-			var view = impl.view;
-			var domNode = args['node'];
-			var currNode = _VirtualDom_virtualize(domNode);
+	return F3(function(flagDecoder, debugMetadata, args)
+	{
+		return _Platform_initialize(
+			flagDecoder,
+			args,
+			init,
+			update,
+			subscriptions,
+			function(sendToApp, initialModel) {
+				var domNode = args['node'];
+				var currNode = _VirtualDom_virtualize(domNode);
 
-			return _Browser_makeAnimator(initialModel, function(model)
-			{
-				var nextNode = view(model);
-				domNode = _VirtualDom_update(domNode, currNode, nextNode, sendToApp);
-				currNode = nextNode;
-			});
-		}
-	);
+				return _Browser_makeAnimator(initialModel, function(model)
+				{
+					var nextNode = view(model);
+					domNode = _VirtualDom_update(domNode, currNode, nextNode, sendToApp);
+					currNode = nextNode;
+				});
+			}
+		);
+	});
 });
 
 
@@ -49,11 +56,11 @@ var element = F4(function(impl, flagDecoder, debugMetadata, args)
 
 
 /**
- * Initialize a document program that controls the entire page.
+ * Internal document program helper used by `application`.
  *
- * Similar to element but takes over the full document body and manages the
- * page title. The view function returns a Document record with title and body
- * fields. Supports link interception for SPA navigation via the setup hook.
+ * Accepts an impl JS object with {init, view, update, subscriptions, setup}
+ * fields. Called only from JavaScript (never directly from Canopy code), so
+ * field-name minification is not a concern here.
  *
  * @canopy-type a -> b
  * @name document
@@ -84,6 +91,50 @@ var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
 			});
 		}
 	);
+});
+
+
+/**
+ * Initialize a document program that controls the entire page.
+ *
+ * Accepts init, view, update, and subscriptions as individual curried
+ * arguments rather than a record, for the same reason as `element`: field
+ * names on Canopy records are minified in production builds, so passing
+ * individual functions keeps the FFI boundary clean.
+ *
+ * The remaining three arguments (flagDecoder, debugMetadata, args) are
+ * supplied by the Canopy platform runtime, not by user code.
+ *
+ * @canopy-type a -> b -> c -> d -> e
+ * @name documentProgram
+ */
+var documentProgram = F4(function(init, view, update, subscriptions)
+{
+	return F3(function(flagDecoder, debugMetadata, args)
+	{
+		return _Platform_initialize(
+			flagDecoder,
+			args,
+			init,
+			update,
+			subscriptions,
+			function(sendToApp, initialModel) {
+				var title = _VirtualDom_doc.title;
+				var bodyNode = _VirtualDom_doc.body;
+				var currNode = _VirtualDom_virtualize(bodyNode);
+				return _Browser_makeAnimator(initialModel, function(model)
+				{
+					_VirtualDom_divertHrefToApp_push(null);
+					var doc = view(model);
+					var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
+					bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
+					currNode = nextNode;
+					_VirtualDom_divertHrefToApp_pop();
+					(title !== doc.title) && (_VirtualDom_doc.title = title = doc.title);
+				});
+			}
+		);
+	});
 });
 
 
@@ -163,15 +214,15 @@ function _Browser_safeDraw(draw, model)
 /**
  * Initialize a full application program with URL management.
  *
- * Extends document with URL change handling. Listens for popstate (and
- * hashchange on IE/Trident) events to detect browser navigation. Intercepts
- * link clicks to distinguish Internal vs External URL requests, enabling
- * single-page app routing without full page loads.
+ * Accepts init, view, update, subscriptions, onUrlRequest, and onUrlChange
+ * as individual curried arguments (plus urlFromString) rather than a record.
+ * This prevents field-name minification mismatches when called from optimised
+ * Canopy builds, where record field names are renamed to short identifiers.
  *
- * @canopy-type a -> b -> c
+ * @canopy-type a -> b -> c -> d -> e -> f -> g -> h
  * @name application
  */
-var application = F2(function(urlFromString, impl)
+var application = F7(function(urlFromString, init, view, update, subscriptions, onUrlRequest, onUrlChange)
 {
 	function getUrl() {
 		var parsed = urlFromString(_VirtualDom_doc.location.href);
@@ -192,8 +243,6 @@ var application = F2(function(urlFromString, impl)
 		};
 	}
 
-	var onUrlChange = impl.onUrlChange;
-	var onUrlRequest = impl.onUrlRequest;
 	var key = function() { key.__sendToApp && key.__sendToApp(onUrlChange(getUrl())); };
 
 	return document_({
@@ -230,11 +279,11 @@ var application = F2(function(urlFromString, impl)
 		},
 		init: function(flags)
 		{
-			return A3(impl.init, flags, getUrl(), key);
+			return A3(init, flags, getUrl(), key);
 		},
-		view: impl.view,
-		update: impl.update,
-		subscriptions: impl.subscriptions
+		view: view,
+		update: update,
+		subscriptions: subscriptions
 	});
 });
 

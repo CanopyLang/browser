@@ -67,11 +67,10 @@ sandbox :
     -> Program () model msg
 sandbox impl =
     BrowserFFI.element
-        { init = sandboxInit impl.init
-        , view = impl.view
-        , update = sandboxUpdate impl.update
-        , subscriptions = sandboxSubscriptions
-        }
+        (sandboxInit impl.init)
+        impl.view
+        (sandboxUpdate impl.update)
+        sandboxSubscriptions
 
 
 {-| Initialize a sandbox program by pairing the model with no commands. -}
@@ -127,8 +126,8 @@ element :
     , subscriptions : model -> Sub msg
     }
     -> Program flags model msg
-element =
-    BrowserFFI.element
+element impl =
+    BrowserFFI.element impl.init impl.view impl.update impl.subscriptions
 
 
 
@@ -145,8 +144,8 @@ document :
     , subscriptions : model -> Sub msg
     }
     -> Program flags model msg
-document =
-    BrowserFFI.document
+document impl =
+    BrowserFFI.documentProgram impl.init impl.view impl.update impl.subscriptions
 
 
 {-| This data specifies the `<title>` and all of the nodes that should go in
@@ -226,8 +225,14 @@ application :
     , onUrlChange : Url.Url -> msg
     }
     -> Program flags model msg
-application =
+application impl =
     BrowserFFI.application Url.fromString
+        impl.init
+        impl.view
+        impl.update
+        impl.subscriptions
+        impl.onUrlRequest
+        impl.onUrlChange
 
 
 {-| All links in an [`application`](#application) create a `UrlRequest`. So
