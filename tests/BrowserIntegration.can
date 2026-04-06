@@ -56,9 +56,11 @@ domTests =
             (Dom.getElement "nonexistent-element-12345"
                 |> Task.map (\_ -> Expect.fail "should have failed")
                 |> Task.onError (\err -> Task.succeed (expectNotFound err)))
-        , asyncTest "setViewport succeeds"
+        , asyncTest "setViewport succeeds and scrolls to top"
             (Dom.setViewport 0 0
-                |> Task.map (\_ -> Expect.pass))
+                |> Task.andThen (\_ -> Dom.getViewport)
+                |> Task.map (\vp ->
+                    Expect.true "scrolled to top" (vp.viewport.y == 0)))
         , asyncTest "getViewport scene dimensions are positive"
             (Dom.getViewport
                 |> Task.map (\vp ->
@@ -80,44 +82,75 @@ eventSubTests : Test
 eventSubTests =
     describe "Browser.Events subscriptions"
         [ test "onKeyDown creates a sub" <| \_ ->
-            expectSubCreated (Events.onKeyDown (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
+                (Debug.toString (Events.onKeyUp (Decode.succeed ())))
         , test "onKeyUp creates a sub" <| \_ ->
-            expectSubCreated (Events.onKeyUp (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onKeyUp (Decode.succeed ())))
+                (Debug.toString (Events.onClick (Decode.succeed ())))
         , test "onKeyPress creates a sub" <| \_ ->
-            expectSubCreated (Events.onKeyPress (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onKeyPress (Decode.succeed ())))
+                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
         , test "onClick creates a sub" <| \_ ->
-            expectSubCreated (Events.onClick (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onClick (Decode.succeed ())))
+                (Debug.toString (Events.onMouseMove (Decode.succeed ())))
         , test "onMouseMove creates a sub" <| \_ ->
-            expectSubCreated (Events.onMouseMove (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onMouseMove (Decode.succeed ())))
+                (Debug.toString (Events.onMouseDown (Decode.succeed ())))
         , test "onMouseDown creates a sub" <| \_ ->
-            expectSubCreated (Events.onMouseDown (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onMouseDown (Decode.succeed ())))
+                (Debug.toString (Events.onMouseUp (Decode.succeed ())))
         , test "onMouseUp creates a sub" <| \_ ->
-            expectSubCreated (Events.onMouseUp (Decode.succeed ()))
+            Expect.notEqual
+                (Debug.toString (Events.onMouseUp (Decode.succeed ())))
+                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
         , test "onResize creates a sub" <| \_ ->
-            expectSubCreated (Events.onResize (\w h -> ( w, h )))
+            Expect.notEqual
+                (Debug.toString (Events.onResize (\w h -> ( w, h ))))
+                (Debug.toString (Events.onClick (Decode.succeed ())))
         , test "onVisibilityChange creates a sub" <| \_ ->
             expectSubCreated (Events.onVisibilityChange (\v -> v))
         , test "onAnimationFrame creates a sub" <| \_ ->
-            expectSubCreated (Events.onAnimationFrame (\t -> t))
+            Expect.notEqual
+                (Debug.toString (Events.onAnimationFrame (\t -> t)))
+                (Debug.toString (Events.onAnimationFrameDelta (\d -> d)))
         , test "onAnimationFrameDelta creates a sub" <| \_ ->
-            expectSubCreated (Events.onAnimationFrameDelta (\d -> d))
+            Expect.notEqual
+                (Debug.toString (Events.onAnimationFrameDelta (\d -> d)))
+                (Debug.toString (Events.onAnimationFrame (\t -> t)))
         , test "Sub.batch combines subscriptions" <| \_ ->
-            expectSubCreated
-                (Sub.batch
-                    [ Events.onKeyDown (Decode.succeed ())
-                    , Events.onClick (Decode.succeed ())
-                    , Events.onMouseMove (Decode.succeed ())
-                    , Events.onKeyUp (Decode.succeed ())
-                    , Events.onKeyPress (Decode.succeed ())
-                    , Events.onMouseDown (Decode.succeed ())
-                    , Events.onMouseUp (Decode.succeed ())
-                    ]
-                )
+            Expect.notEqual
+                (Debug.toString
+                    (Sub.batch
+                        [ Events.onKeyDown (Decode.succeed ())
+                        , Events.onClick (Decode.succeed ())
+                        , Events.onMouseMove (Decode.succeed ())
+                        , Events.onKeyUp (Decode.succeed ())
+                        , Events.onKeyPress (Decode.succeed ())
+                        , Events.onMouseDown (Decode.succeed ())
+                        , Events.onMouseUp (Decode.succeed ())
+                        ]
+                    ))
+                (Debug.toString
+                    (Sub.batch
+                        [ Events.onKeyDown (Decode.succeed ())
+                        ]
+                    ))
         , test "Sub.map transforms subscription" <| \_ ->
-            expectSubCreated
-                (Sub.map String.length
-                    (Events.onKeyDown (Decode.succeed "key"))
-                )
+            Expect.notEqual
+                (Debug.toString
+                    (Sub.map String.length
+                        (Events.onKeyDown (Decode.succeed "key"))
+                    ))
+                (Debug.toString
+                    (Sub.map String.length
+                        (Events.onClick (Decode.succeed "key"))
+                    ))
         ]
 
 
@@ -156,7 +189,7 @@ effectManagerTests =
         , asyncTest "setViewportOf on missing element returns NotFound"
             (Dom.setViewportOf "nonexistent-viewport-target" 0 0
                 |> Task.map (\_ -> Expect.fail "should have failed")
-                |> Task.onError (\_ -> Task.succeed Expect.pass)
+                |> Task.onError (\err -> Task.succeed (expectNotFound err))
             )
         ]
 
