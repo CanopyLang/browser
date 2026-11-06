@@ -364,8 +364,10 @@ var _Browser_window = typeof window !== 'undefined' ? window : _Browser_fakeNode
  * Attach a global event listener to a DOM node (document or window).
  *
  * Spawns a process that listens for the named event on the given node.
- * When the event fires, the sendToSelf callback is invoked with the raw
- * event object. Uses passive listeners where supported for better scroll
+ * When the event fires, the sendToSelf callback is invoked with the event
+ * object as a Json.Decode.Value (wrapped in debug builds, like every other
+ * Value, so decodeEvent can treat it the same as a Value built in Canopy).
+ * Uses passive listeners where supported for better scroll
  * performance. Returns a Task that resolves to the process ID.
  *
  * @canopy-type a -> String -> (Json.Decode.Value -> b) -> c
@@ -375,7 +377,7 @@ var on = F3(function(node, eventName, sendToSelf)
 {
 	return _Scheduler_spawn(_Scheduler_binding(function(callback)
 	{
-		function handler(event)	{ _Scheduler_rawSpawn(sendToSelf(event)); }
+		function handler(event)	{ _Scheduler_rawSpawn(sendToSelf(_Json_wrap(event))); }
 		node.addEventListener(eventName, handler, _VirtualDom_passiveSupported && { passive: true });
 		return function() { node.removeEventListener(eventName, handler); };
 	}));
@@ -385,7 +387,7 @@ var on = F3(function(node, eventName, sendToSelf)
 /**
  * Attempt to decode a JSON event using a decoder.
  *
- * Runs the provided JSON decoder against a raw DOM event value. Returns
+ * Runs the provided JSON decoder against an event Value (see `on`). Returns
  * Just msg on successful decode, Nothing on failure. Used by the event
  * effect manager to filter and transform raw events into application messages.
  *
@@ -394,7 +396,7 @@ var on = F3(function(node, eventName, sendToSelf)
  */
 var decodeEvent = F2(function(decoder, event)
 {
-	var result = _Json_runHelp(decoder, event);
+	var result = _Json_runHelp(decoder, _Json_unwrap(event));
 	return _Result_isOk(result) ? _Maybe_Just(result.a) : _Maybe_Nothing;
 });
 
@@ -501,7 +503,7 @@ function _Browser_withNode(id, doStuff)
 	return _Scheduler_binding(function(callback)
 	{
 		_Browser_requestAnimationFrame(function() {
-			var node = document.getElementById(id);
+			var node = _Browser_getById(id);
 			callback(node
 				? _Scheduler_succeed(doStuff(node))
 				: _Scheduler_fail({ $: __canopy_debug ? 'NotFound' : 0, a: id })
@@ -600,12 +602,7 @@ function getViewport(_v)
 {
 	return {
 		scene: _Browser_getScene(),
-		viewport: {
-			x: _Browser_window.pageXOffset,
-			y: _Browser_window.pageYOffset,
-			width: _Browser_doc.documentElement.clientWidth,
-			height: _Browser_doc.documentElement.clientHeight
-		}
+		viewport: _Browser_getWindowViewport()
 	};
 }
 
@@ -624,10 +621,48 @@ function _Browser_getScene(_v)
 {
 	var body = _Browser_doc.body;
 	var elem = _Browser_doc.documentElement;
+	var m = _Browser_measure;
 	return {
-		width: Math.max(body.scrollWidth, body.offsetWidth, elem.scrollWidth, elem.offsetWidth, elem.clientWidth),
-		height: Math.max(body.scrollHeight, body.offsetHeight, elem.scrollHeight, elem.offsetHeight, elem.clientHeight)
+		width: Math.max(m(body, 'scrollWidth'), m(body, 'offsetWidth'), m(elem, 'scrollWidth'), m(elem, 'offsetWidth'), m(elem, 'clientWidth')),
+		height: Math.max(m(body, 'scrollHeight'), m(body, 'offsetHeight'), m(elem, 'scrollHeight'), m(elem, 'offsetHeight'), m(elem, 'clientHeight'))
 	};
+}
+
+
+/**
+ * A numeric measurement of a node, or 0 when the node or the measurement is
+ * missing: a host without a laid-out document (canopy/native's document stub,
+ * a headless runtime) reports an empty scene and viewport instead of throwing.
+ */
+function _Browser_measure(node, key)
+{
+	var value = node ? node[key] : undefined;
+	return typeof value === 'number' ? value : 0;
+}
+
+
+/**
+ * The current window viewport: scroll offset and visible size.
+ */
+function _Browser_getWindowViewport()
+{
+	var elem = _Browser_doc.documentElement;
+	return {
+		x: _Browser_measure(_Browser_window, 'pageXOffset'),
+		y: _Browser_measure(_Browser_window, 'pageYOffset'),
+		width: _Browser_measure(elem, 'clientWidth'),
+		height: _Browser_measure(elem, 'clientHeight')
+	};
+}
+
+
+/**
+ * The element with this id, or null (also on a host whose document cannot
+ * look elements up, such as canopy/native's document stub).
+ */
+function _Browser_getById(id)
+{
+	return typeof _Browser_doc.getElementById === 'function' ? _Browser_doc.getElementById(id) : null;
 }
 
 
@@ -727,19 +762,13 @@ function getElement(id)
 	return _Browser_withNode(id, function(node)
 	{
 		var rect = node.getBoundingClientRect();
-		var x = _Browser_window.pageXOffset;
-		var y = _Browser_window.pageYOffset;
+		var viewport = _Browser_getWindowViewport();
 		return {
 			scene: _Browser_getScene(),
-			viewport: {
-				x: x,
-				y: y,
-				width: _Browser_doc.documentElement.clientWidth,
-				height: _Browser_doc.documentElement.clientHeight
-			},
+			viewport: viewport,
 			element: {
-				x: x + rect.left,
-				y: y + rect.top,
+				x: viewport.x + rect.left,
+				y: viewport.y + rect.top,
 				width: rect.width,
 				height: rect.height
 			}
@@ -854,7 +883,7 @@ var requestFullscreen = function(id)
 	{
 		_Browser_requestAnimationFrame(function()
 		{
-			var node = _Browser_doc.getElementById(id);
+			var node = _Browser_getById(id);
 			if (node && node.requestFullscreen)
 			{
 				node.requestFullscreen();
@@ -895,7 +924,7 @@ var lockPointer = function(id)
 	{
 		_Browser_requestAnimationFrame(function()
 		{
-			var node = _Browser_doc.getElementById(id);
+			var node = _Browser_getById(id);
 			if (node && node.requestPointerLock)
 			{
 				node.requestPointerLock();

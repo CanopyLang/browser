@@ -81,77 +81,60 @@ navigationKeyTests =
 eventSubTests : Test
 eventSubTests =
     describe "Browser.Events subscriptions"
-        [ test "onKeyDown creates a sub" <| \_ ->
+        [ test "onKeyDown is distinct from onKeyUp" <| \_ ->
+            Expect.notEqual (Events.onKeyDown unit) (Events.onKeyUp unit)
+        , test "onKeyUp is distinct from onClick" <| \_ ->
+            Expect.notEqual (Events.onKeyUp unit) (Events.onClick unit)
+        , test "onKeyPress is distinct from onKeyDown" <| \_ ->
+            Expect.notEqual (Events.onKeyPress unit) (Events.onKeyDown unit)
+        , test "onClick is distinct from onMouseMove" <| \_ ->
+            Expect.notEqual (Events.onClick unit) (Events.onMouseMove unit)
+        , test "onMouseMove is distinct from onMouseDown" <| \_ ->
+            Expect.notEqual (Events.onMouseMove unit) (Events.onMouseDown unit)
+        , test "onMouseDown is distinct from onMouseUp" <| \_ ->
+            Expect.notEqual (Events.onMouseDown unit) (Events.onMouseUp unit)
+        , test "onMouseUp is distinct from onKeyPress" <| \_ ->
+            Expect.notEqual (Events.onMouseUp unit) (Events.onKeyPress unit)
+        , test "onResize creates a window sub, not a document one" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
-                (Debug.toString (Events.onKeyUp (Decode.succeed ())))
-        , test "onKeyUp creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onKeyUp (Decode.succeed ())))
-                (Debug.toString (Events.onClick (Decode.succeed ())))
-        , test "onKeyPress creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onKeyPress (Decode.succeed ())))
-                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
-        , test "onClick creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onClick (Decode.succeed ())))
-                (Debug.toString (Events.onMouseMove (Decode.succeed ())))
-        , test "onMouseMove creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onMouseMove (Decode.succeed ())))
-                (Debug.toString (Events.onMouseDown (Decode.succeed ())))
-        , test "onMouseDown creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onMouseDown (Decode.succeed ())))
-                (Debug.toString (Events.onMouseUp (Decode.succeed ())))
-        , test "onMouseUp creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onMouseUp (Decode.succeed ())))
-                (Debug.toString (Events.onKeyDown (Decode.succeed ())))
-        , test "onResize creates a sub" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Events.onResize (\w h -> ( w, h ))))
-                (Debug.toString (Events.onClick (Decode.succeed ())))
+                (Events.onResize (\w h -> ( w, h )))
+                (Events.onClick (Decode.succeed ( 0, 0 )))
         , test "onVisibilityChange creates a sub" <| \_ ->
             expectSubCreated (Events.onVisibilityChange (\v -> v))
         , test "onAnimationFrame creates a sub" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Events.onAnimationFrame (\t -> t)))
-                (Debug.toString (Events.onAnimationFrameDelta (\d -> d)))
+                (Events.onAnimationFrame (\_ -> ()))
+                (Events.onAnimationFrameDelta (\_ -> ()))
         , test "onAnimationFrameDelta creates a sub" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Events.onAnimationFrameDelta (\d -> d)))
-                (Debug.toString (Events.onAnimationFrame (\t -> t)))
+                (Events.onAnimationFrameDelta (\_ -> ()))
+                (Events.onAnimationFrame (\_ -> ()))
         , test "Sub.batch combines subscriptions" <| \_ ->
             Expect.notEqual
-                (Debug.toString
-                    (Sub.batch
-                        [ Events.onKeyDown (Decode.succeed ())
-                        , Events.onClick (Decode.succeed ())
-                        , Events.onMouseMove (Decode.succeed ())
-                        , Events.onKeyUp (Decode.succeed ())
-                        , Events.onKeyPress (Decode.succeed ())
-                        , Events.onMouseDown (Decode.succeed ())
-                        , Events.onMouseUp (Decode.succeed ())
-                        ]
-                    ))
-                (Debug.toString
-                    (Sub.batch
-                        [ Events.onKeyDown (Decode.succeed ())
-                        ]
-                    ))
+                (Sub.batch
+                    [ Events.onKeyDown unit
+                    , Events.onClick unit
+                    , Events.onMouseMove unit
+                    , Events.onKeyUp unit
+                    , Events.onKeyPress unit
+                    , Events.onMouseDown unit
+                    , Events.onMouseUp unit
+                    ]
+                )
+                (Sub.batch [ Events.onKeyDown unit ])
         , test "Sub.map transforms subscription" <| \_ ->
             Expect.notEqual
-                (Debug.toString
-                    (Sub.map String.length
-                        (Events.onKeyDown (Decode.succeed "key"))
-                    ))
-                (Debug.toString
-                    (Sub.map String.length
-                        (Events.onClick (Decode.succeed "key"))
-                    ))
+                (Sub.map String.length (Events.onKeyDown (Decode.succeed "key")))
+                (Sub.map String.length (Events.onClick (Decode.succeed "key")))
         ]
+
+
+{-| One decoder shared by the subscription tests, so subscriptions built from
+it compare equal when they listen to the same node and event.
+-}
+unit : Decode.Decoder ()
+unit =
+    Decode.succeed ()
 
 
 {-| Force evaluation of a Sub by checking its Debug.toString representation.

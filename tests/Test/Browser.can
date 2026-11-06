@@ -15,7 +15,7 @@ import Process
 import Task
 import Time
 import Url exposing (Protocol(..))
-import Test exposing (Test, describe, test)
+import Test exposing (Test, TestError, asyncTest, describe, inBrowser, test)
 import Expect
 
 
@@ -328,19 +328,13 @@ sandboxHelperTests =
             Browser.sandboxSubscriptions "anything"
                 |> Expect.equal Sub.none
         , test "sandbox produces a Program value" <| \_ ->
-            Expect.notEqual
-                (Debug.toString
-                    (Browser.sandbox
-                        { init = 0
-                        , view = \_ -> Html.text "hello"
-                        , update = \_ model -> model
-                        }))
-                (Debug.toString
-                    (Browser.sandbox
-                        { init = 1
-                        , view = \_ -> Html.text "world"
-                        , update = \_ model -> model
-                        }))
+            Browser.sandbox
+                { init = 0
+                , view = \_ -> Html.text "hello"
+                , update = \_ model -> model
+                }
+                |> forceEval
+                |> Expect.equal True
         ]
 
 
@@ -485,71 +479,92 @@ isDeltaSub sub =
 subscriptionConstructorTests : Test
 subscriptionConstructorTests =
     describe "Browser.Events subscription constructors"
-        [ test "onKeyPress exercises the on function" <| \_ ->
+        [ test "onKeyPress is distinct from onKeyDown" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onKeyPress (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onKeyDown (Decode.succeed ())))
-        , test "onKeyDown exercises the on function" <| \_ ->
+                (Browser.Events.onKeyPress unitDecoder)
+                (Browser.Events.onKeyDown unitDecoder)
+        , test "onKeyDown is distinct from onKeyUp" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onKeyDown (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onKeyUp (Decode.succeed ())))
-        , test "onKeyUp exercises the on function" <| \_ ->
+                (Browser.Events.onKeyDown unitDecoder)
+                (Browser.Events.onKeyUp unitDecoder)
+        , test "onKeyUp is distinct from onClick" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onKeyUp (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onClick (Decode.succeed ())))
-        , test "onClick exercises the on function" <| \_ ->
+                (Browser.Events.onKeyUp unitDecoder)
+                (Browser.Events.onClick unitDecoder)
+        , test "onClick is distinct from onMouseMove" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onClick (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onMouseMove (Decode.succeed ())))
-        , test "onMouseMove exercises the on function" <| \_ ->
+                (Browser.Events.onClick unitDecoder)
+                (Browser.Events.onMouseMove unitDecoder)
+        , test "onMouseMove is distinct from onMouseDown" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onMouseMove (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onMouseDown (Decode.succeed ())))
-        , test "onMouseDown exercises the on function" <| \_ ->
+                (Browser.Events.onMouseMove unitDecoder)
+                (Browser.Events.onMouseDown unitDecoder)
+        , test "onMouseDown is distinct from onMouseUp" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onMouseDown (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onMouseUp (Decode.succeed ())))
-        , test "onMouseUp exercises the on function" <| \_ ->
+                (Browser.Events.onMouseDown unitDecoder)
+                (Browser.Events.onMouseUp unitDecoder)
+        , test "onMouseUp is distinct from onKeyPress" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onMouseUp (Decode.succeed ())))
-                (Debug.toString (Browser.Events.onKeyPress (Decode.succeed ())))
-        , test "onResize exercises the on function" <| \_ ->
+                (Browser.Events.onMouseUp unitDecoder)
+                (Browser.Events.onKeyPress unitDecoder)
+        , test "keyboard and mouse subscriptions differ by event name" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onResize (\w h -> ( w, h ))))
-                (Debug.toString (Browser.Events.onClick (Decode.succeed ())))
-        , test "onVisibilityChange exercises the on function" <| \_ ->
+                (Browser.Events.onKeyDown unitDecoder)
+                (Browser.Events.onKeyUp unitDecoder)
+        , test "onResize is a window resize sub, distinct from onScroll" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onVisibilityChange identity))
-                (Debug.toString (Browser.Events.onClick (Decode.succeed ())))
-        , test "onAnimationFrame exercises the on function" <| \_ ->
+                (Browser.Events.onResize (\w h -> ( w, h )))
+                (Browser.Events.onScroll ( 0, 0 ))
+        , test "onVisibilityChange is a document subscription, not a click" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onAnimationFrame identity))
-                (Debug.toString (Browser.Events.onAnimationFrameDelta identity))
-        , test "onAnimationFrameDelta exercises the on function" <| \_ ->
+                (Browser.Events.onVisibilityChange identity)
+                (Browser.Events.onClick (Decode.succeed Visible))
+        , test "onAnimationFrame differs from onAnimationFrameDelta" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onAnimationFrameDelta identity))
-                (Debug.toString (Browser.Events.onAnimationFrame identity))
-        , test "Sub.batch with subscriptions exercises batch path" <| \_ ->
+                (Browser.Events.onAnimationFrame (\_ -> ()))
+                (Browser.Events.onAnimationFrameDelta (\_ -> ()))
+        , test "onAnimationFrame with the same tagger is equal" <| \_ ->
+            let
+                tagger _ =
+                    ()
+            in
+            Expect.equal
+                (Browser.Events.onAnimationFrame tagger)
+                (Browser.Events.onAnimationFrame tagger)
+        , test "onAnimationFrameDelta with the same tagger is equal" <| \_ ->
+            let
+                tagger _ =
+                    ()
+            in
+            Expect.equal
+                (Browser.Events.onAnimationFrameDelta tagger)
+                (Browser.Events.onAnimationFrameDelta tagger)
+        , test "Sub.batch keeps every subscription" <| \_ ->
             Expect.notEqual
-                (Debug.toString
-                    (Sub.batch
-                        [ Browser.Events.onKeyDown (Decode.succeed ())
-                        , Browser.Events.onClick (Decode.succeed ())
-                        , Browser.Events.onMouseMove (Decode.succeed ())
-                        ]
-                    ))
-                (Debug.toString
-                    (Sub.batch
-                        [ Browser.Events.onKeyDown (Decode.succeed ())
-                        ]
-                    ))
-        , test "Sub.map on subscription exercises map path" <| \_ ->
+                (Sub.batch
+                    [ Browser.Events.onKeyDown unitDecoder
+                    , Browser.Events.onClick unitDecoder
+                    , Browser.Events.onMouseMove unitDecoder
+                    ]
+                )
+                (Sub.batch [ Browser.Events.onKeyDown unitDecoder ])
+        , test "Sub.map keeps the mapped subscription" <| \_ ->
+            let
+                tagger _ =
+                    "mapped"
+            in
             Expect.notEqual
-                (Debug.toString
-                    (Sub.map (\_ -> "mapped") (Browser.Events.onKeyUp (Decode.succeed ()))))
-                (Debug.toString
-                    (Sub.map (\_ -> "mapped") (Browser.Events.onClick (Decode.succeed ()))))
+                (Sub.map tagger (Browser.Events.onKeyUp unitDecoder))
+                (Sub.map tagger (Browser.Events.onClick unitDecoder))
         ]
+
+
+{-| A decoder shared by the subscription tests, so two subscriptions built
+from it compare equal when they listen to the same node and event.
+-}
+unitDecoder : Decode.Decoder ()
+unitDecoder =
+    Decode.succeed ()
 
 
 {-| Force evaluation of a Sub value to ensure the constructor code path runs.
@@ -891,33 +906,19 @@ navigationTests : Test
 navigationTests =
     describe "Browser.Navigation"
         [ test "pushUrl produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/page"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/other"))
+            forceCmd (Nav.pushUrl Nav.Key "/page")
         , test "replaceUrl produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.replaceUrl Nav.Key "/one"))
-                (Debug.toString (Nav.replaceUrl Nav.Key "/two"))
+            forceCmd (Nav.replaceUrl Nav.Key "/one")
         , test "back produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.back Nav.Key 1))
-                (Debug.toString (Nav.back Nav.Key 2))
+            forceCmd (Nav.back Nav.Key 1)
         , test "forward produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.forward Nav.Key 2))
-                (Debug.toString (Nav.forward Nav.Key 5))
+            forceCmd (Nav.forward Nav.Key 2)
         , test "load produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load "https://example.com"))
-                (Debug.toString (Nav.load "https://other.com"))
+            forceCmd (Nav.load "https://example.com")
         , test "reload produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString Nav.reload)
-                (Debug.toString Nav.reloadAndSkipCache)
+            forceCmd Nav.reload
         , test "reloadAndSkipCache produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString Nav.reloadAndSkipCache)
-                (Debug.toString (Nav.load "https://example.com"))
+            forceCmd Nav.reloadAndSkipCache
         ]
 
 
@@ -936,38 +937,38 @@ forceCmd cmd =
 newEventSubTests : Test
 newEventSubTests =
     describe "Browser.Events new subscriptions"
-        [ test "onScroll creates a sub" <| \_ ->
+        [ test "onScroll is distinct from onBeforeUnload" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onScroll ()))
-                (Debug.toString (Browser.Events.onOnline ()))
-        , test "onBeforeUnload creates a sub" <| \_ ->
+                (Browser.Events.onScroll ())
+                (Browser.Events.onBeforeUnload ())
+        , test "onBeforeUnload is distinct from onOnline" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onBeforeUnload ()))
-                (Debug.toString (Browser.Events.onOffline ()))
-        , test "onOnline creates a sub" <| \_ ->
+                (Browser.Events.onBeforeUnload ())
+                (Browser.Events.onOnline ())
+        , test "onOnline is distinct from onOffline" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onOnline ()))
-                (Debug.toString (Browser.Events.onOffline ()))
-        , test "onOffline creates a sub" <| \_ ->
+                (Browser.Events.onOnline ())
+                (Browser.Events.onOffline ())
+        , test "onOffline is distinct from onScroll" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onOffline ()))
-                (Debug.toString (Browser.Events.onScroll ()))
-        , test "onScroll with tagger" <| \_ ->
+                (Browser.Events.onOffline ())
+                (Browser.Events.onScroll ())
+        , test "onScroll carries its message" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onScroll "scrolled"))
-                (Debug.toString (Browser.Events.onScroll "other"))
-        , test "onBeforeUnload with tagger" <| \_ ->
+                (Browser.Events.onScroll "scrolled")
+                (Browser.Events.onScroll "other")
+        , test "onBeforeUnload carries its message" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onBeforeUnload "leaving"))
-                (Debug.toString (Browser.Events.onBeforeUnload "staying"))
-        , test "onOnline with message" <| \_ ->
+                (Browser.Events.onBeforeUnload "leaving")
+                (Browser.Events.onBeforeUnload "staying")
+        , test "onOnline carries its message" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onOnline 42))
-                (Debug.toString (Browser.Events.onOnline 99))
-        , test "onOffline with message" <| \_ ->
+                (Browser.Events.onOnline 42)
+                (Browser.Events.onOnline 99)
+        , test "onOffline carries its message" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onOffline 99))
-                (Debug.toString (Browser.Events.onOffline 42))
+                (Browser.Events.onOffline 99)
+                (Browser.Events.onOffline 42)
         ]
 
 
@@ -986,22 +987,14 @@ effectManagerHelperTests =
             Expect.equal (forceEval (Browser.Events.preserveState state "ignored")) True
         , test "spawnNewPids with empty list" <| \_ ->
             Expect.equal (forceEval (Browser.Events.spawnNewPids [] "ignored")) True
-        , test "buildNewState creates state with provided subs" <| \_ ->
-            Expect.notEqual
-                (Debug.toString
-                    (Browser.Events.buildNewState
-                        [ ( "d_click", MySub Document "click" (Decode.succeed ()) ) ]
-                        Dict.empty
-                        []
-                    )
-                )
-                (Debug.toString
-                    (Browser.Events.buildNewState
-                        [ ( "w_resize", MySub Window "resize" (Decode.succeed ()) ) ]
-                        Dict.empty
-                        []
-                    )
-                )
+        , asyncTest "buildNewState creates state with provided subs"
+            (Browser.Events.buildNewState
+                [ ( "d_click", MySub Document "click" (Decode.succeed ()) ) ]
+                Dict.empty
+                []
+                |> Task.map (\state -> Expect.equal [ "d_click" ] (List.map Tuple.first state.subs))
+                |> Task.mapError never
+            )
         ]
 
 
@@ -1012,10 +1005,18 @@ effectManagerHelperTests =
 onMediaQueryTests : Test
 onMediaQueryTests =
     describe "Browser.Events.onMediaQuery"
-        [ test "creates a sub" <| \_ ->
+        [ test "the same query and tagger give equal subs" <| \_ ->
+            let
+                tagger _ =
+                    ()
+            in
+            Expect.equal
+                (Browser.Events.onMediaQuery "(max-width: 768px)" tagger)
+                (Browser.Events.onMediaQuery "(max-width: 768px)" tagger)
+        , test "different queries give different subs" <| \_ ->
             Expect.notEqual
-                (Debug.toString (Browser.Events.onMediaQuery "(max-width: 768px)" (\_ -> ())))
-                (Debug.toString (Browser.Events.onMediaQuery "(min-width: 1024px)" (\_ -> ())))
+                (Browser.Events.onMediaQuery "(max-width: 768px)" (\_ -> ()))
+                (Browser.Events.onMediaQuery "(min-width: 1024px)" (\_ -> ()))
         , test "nodeToKey for MediaQuery includes query string" <| \_ ->
             Expect.equal
                 "mq_(max-width: 768px)"
@@ -1035,9 +1036,9 @@ onMediaQueryTests =
                 mapped =
                     Browser.Events.subMap (\n -> n + 1) sub
             in
-            Expect.notEqual
-                (Debug.toString mapped)
-                (Debug.toString sub)
+            Browser.Events.toMessage "mq_(prefers-color-scheme: dark)change" Encode.null
+                ( "mq_(prefers-color-scheme: dark)change", mapped )
+                |> Expect.equal (Just 2)
         ]
 
 
@@ -1048,32 +1049,22 @@ onMediaQueryTests =
 browserWindowTests : Test
 browserWindowTests =
     describe "Browser.Window"
-        [ test "setTitle returns a Task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle "Test"))
-                (Debug.toString (Window.setTitle "Other"))
+        [ inBrowserTask "setTitle returns a Task"
+            (expectTitleRoundTrip "Test")
         , test "getTitle is a Task" <| \_ ->
             Expect.equal (forceEval Window.getTitle) True
-        , test "requestFullscreen returns a Task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.requestFullscreen "my-video"))
-                (Debug.toString (Window.requestFullscreen "other-element"))
+        , inBrowserTask "requestFullscreen returns a Task"
+            (expectResolves (Window.requestFullscreen "my-video"))
         , test "exitFullscreen is a Task" <| \_ ->
             Expect.equal (forceEval Window.exitFullscreen) True
-        , test "lockPointer returns a Task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.lockPointer "canvas"))
-                (Debug.toString (Window.lockPointer "other-canvas"))
+        , inBrowserTask "lockPointer returns a Task"
+            (expectResolves (Window.lockPointer "canvas"))
         , test "unlockPointer is a Task" <| \_ ->
             Expect.equal (forceEval Window.unlockPointer) True
-        , test "setScrollRestoration Auto returns a Task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setScrollRestoration Window.Auto))
-                (Debug.toString (Window.setScrollRestoration Window.Manual))
-        , test "setScrollRestoration Manual returns a Task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setScrollRestoration Window.Manual))
-                (Debug.toString (Window.setScrollRestoration Window.Auto))
+        , inBrowserTask "setScrollRestoration Auto returns a Task"
+            (expectResolves (Window.setScrollRestoration Window.Auto))
+        , inBrowserTask "setScrollRestoration Manual returns a Task"
+            (expectResolves (Window.setScrollRestoration Window.Manual))
         ]
 
 
@@ -1438,37 +1429,21 @@ navigationEdgeCaseTests : Test
 navigationEdgeCaseTests =
     describe "Browser.Navigation edge cases"
         [ test "pushUrl with empty path" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key ""))
-                (Debug.toString (Nav.pushUrl Nav.Key "/non-empty"))
+            forceCmd (Nav.pushUrl Nav.Key "")
         , test "pushUrl with hash" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "#section"))
-                (Debug.toString (Nav.pushUrl Nav.Key "#other"))
+            forceCmd (Nav.pushUrl Nav.Key "#section")
         , test "pushUrl with query string" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=hello"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=world"))
+            forceCmd (Nav.pushUrl Nav.Key "/search?q=hello")
         , test "replaceUrl with full URL" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.replaceUrl Nav.Key "https://example.com/page"))
-                (Debug.toString (Nav.replaceUrl Nav.Key "https://example.com/other"))
+            forceCmd (Nav.replaceUrl Nav.Key "https://example.com/page")
         , test "back 0 produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.back Nav.Key 0))
-                (Debug.toString (Nav.back Nav.Key 1))
+            forceCmd (Nav.back Nav.Key 0)
         , test "forward 0 produces a Cmd" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.forward Nav.Key 0))
-                (Debug.toString (Nav.forward Nav.Key 1))
+            forceCmd (Nav.forward Nav.Key 0)
         , test "load with relative URL" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load "/local-page"))
-                (Debug.toString (Nav.load "/other-page"))
+            forceCmd (Nav.load "/local-page")
         , test "load with empty string" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load ""))
-                (Debug.toString (Nav.load "https://example.com"))
+            forceCmd (Nav.load "")
         ]
 
 
@@ -1539,22 +1514,14 @@ windowTypeTests =
             Expect.equal Window.Manual Window.Manual
         , test "ScrollRestoration Auto is not Manual" <| \_ ->
             Expect.notEqual Window.Auto Window.Manual
-        , test "setTitle with empty string" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle ""))
-                (Debug.toString (Window.setTitle "non-empty"))
-        , test "setTitle with unicode" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle "Hello "))
-                (Debug.toString (Window.setTitle "Goodbye "))
-        , test "requestFullscreen with empty id" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.requestFullscreen ""))
-                (Debug.toString (Window.requestFullscreen "some-id"))
-        , test "lockPointer with empty id" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.lockPointer ""))
-                (Debug.toString (Window.lockPointer "some-id"))
+        , inBrowserTask "setTitle with empty string"
+            (expectTitleRoundTrip "")
+        , inBrowserTask "setTitle with unicode"
+            (expectTitleRoundTrip "Grüße – こんにちは")
+        , inBrowserTask "requestFullscreen with empty id"
+            (expectResolves (Window.requestFullscreen ""))
+        , inBrowserTask "lockPointer with empty id"
+            (expectResolves (Window.lockPointer ""))
         ]
 
 
@@ -1580,44 +1547,26 @@ domElementNotFoundTests =
         , test "NotFound with brackets" <| \_ ->
             extractNotFoundId (NotFound "item[0]")
                 |> Expect.equal "item[0]"
-        , test "focus produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.focus "element-a"))
-                (Debug.toString (Dom.focus "element-b"))
-        , test "blur produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.blur "element-a"))
-                (Debug.toString (Dom.blur "element-b"))
-        , test "focus with empty id produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.focus ""))
-                (Debug.toString (Dom.focus "non-empty"))
-        , test "blur with empty id produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.blur ""))
-                (Debug.toString (Dom.blur "non-empty"))
-        , test "getElement produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.getElement "my-div"))
-                (Debug.toString (Dom.getElement "other-div"))
-        , test "getElement with empty id produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.getElement ""))
-                (Debug.toString (Dom.getElement "something"))
+        , inBrowserTask "focus produces a task"
+            (expectNotFound "element-a" (Dom.focus "element-a"))
+        , inBrowserTask "blur produces a task"
+            (expectNotFound "element-a" (Dom.blur "element-a"))
+        , inBrowserTask "focus with empty id produces a task"
+            (expectNotFound "" (Dom.focus ""))
+        , inBrowserTask "blur with empty id produces a task"
+            (expectNotFound "" (Dom.blur ""))
+        , inBrowserTask "getElement produces a task"
+            (expectNotFound "my-div" (Dom.getElement "my-div"))
+        , inBrowserTask "getElement with empty id produces a task"
+            (expectNotFound "" (Dom.getElement ""))
         , test "getViewport produces a task" <| \_ ->
             Expect.equal (forceEval Dom.getViewport) True
-        , test "getViewportOf produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.getViewportOf "scrollable"))
-                (Debug.toString (Dom.getViewportOf "other-scrollable"))
-        , test "setViewport produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.setViewport 0 0))
-                (Debug.toString (Dom.setViewport 100 200))
-        , test "setViewportOf produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.setViewportOf "scrollable" 0 100))
-                (Debug.toString (Dom.setViewportOf "scrollable" 50 200))
+        , inBrowserTask "getViewportOf produces a task"
+            (expectNotFound "scrollable" (Dom.getViewportOf "scrollable"))
+        , inBrowserTask "setViewport produces a task"
+            (expectResolves (Dom.setViewport 0 0))
+        , inBrowserTask "setViewportOf produces a task"
+            (expectNotFound "scrollable" (Dom.setViewportOf "scrollable" 0 100))
         ]
 
 
@@ -1660,7 +1609,7 @@ viewportCalculationTests =
                         { x = 0, y = 0, width = 1920, height = 1080 }
                         { x = -500, y = 100, width = 200, height = 100 }
             in
-            Expect.equal (el.element.x + el.element.width < 0) False
+            Expect.equal (el.element.x + el.element.width < 0) True
         , test "Element entirely off screen (negative y)" <| \_ ->
             let
                 el =
@@ -1690,65 +1639,35 @@ navigationQueryHashTests : Test
 navigationQueryHashTests =
     describe "Navigation query params and hash edge cases"
         [ test "pushUrl with multiple query params" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=hello&page=2&sort=desc"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=hello&page=3&sort=asc"))
+            forceCmd (Nav.pushUrl Nav.Key "/search?q=hello&page=2&sort=desc")
         , test "pushUrl with encoded query params" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=hello%20world&lang=en%2Dfr"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/search?q=goodbye%20world&lang=en%2Dfr"))
+            forceCmd (Nav.pushUrl Nav.Key "/search?q=hello%20world&lang=en%2Dfr")
         , test "pushUrl with hash and query" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/page?tab=info#section-3"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/page?tab=info#section-5"))
+            forceCmd (Nav.pushUrl Nav.Key "/page?tab=info#section-3")
         , test "pushUrl with just hash" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "#top"))
-                (Debug.toString (Nav.pushUrl Nav.Key "#bottom"))
+            forceCmd (Nav.pushUrl Nav.Key "#top")
         , test "pushUrl with empty hash" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/page#"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/other#"))
+            forceCmd (Nav.pushUrl Nav.Key "/page#")
         , test "pushUrl with absolute path" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "/absolute/path/to/resource"))
-                (Debug.toString (Nav.pushUrl Nav.Key "/absolute/path/to/other"))
+            forceCmd (Nav.pushUrl Nav.Key "/absolute/path/to/resource")
         , test "pushUrl with relative path" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.pushUrl Nav.Key "relative/path"))
-                (Debug.toString (Nav.pushUrl Nav.Key "relative/other"))
+            forceCmd (Nav.pushUrl Nav.Key "relative/path")
         , test "replaceUrl with query params" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.replaceUrl Nav.Key "/page?key=value"))
-                (Debug.toString (Nav.replaceUrl Nav.Key "/page?key=other"))
+            forceCmd (Nav.replaceUrl Nav.Key "/page?key=value")
         , test "replaceUrl with hash" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.replaceUrl Nav.Key "/page#section"))
-                (Debug.toString (Nav.replaceUrl Nav.Key "/page#other"))
+            forceCmd (Nav.replaceUrl Nav.Key "/page#section")
         , test "replaceUrl with empty string" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.replaceUrl Nav.Key ""))
-                (Debug.toString (Nav.replaceUrl Nav.Key "/non-empty"))
+            forceCmd (Nav.replaceUrl Nav.Key "")
         , test "back with large step" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.back Nav.Key 100))
-                (Debug.toString (Nav.back Nav.Key 50))
+            forceCmd (Nav.back Nav.Key 100)
         , test "forward with large step" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.forward Nav.Key 100))
-                (Debug.toString (Nav.forward Nav.Key 50))
+            forceCmd (Nav.forward Nav.Key 100)
         , test "load with mailto" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load "mailto:user@example.com"))
-                (Debug.toString (Nav.load "mailto:other@example.com"))
+            forceCmd (Nav.load "mailto:user@example.com")
         , test "load with tel" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load "tel:+1234567890"))
-                (Debug.toString (Nav.load "tel:+0987654321"))
+            forceCmd (Nav.load "tel:+1234567890")
         , test "load with javascript is treated as string" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Nav.load "javascript:void(0)"))
-                (Debug.toString (Nav.load "javascript:alert(1)"))
+            forceCmd (Nav.load "javascript:void(0)")
         ]
 
 
@@ -1967,14 +1886,10 @@ scrollPositionEdgeCaseTests =
                 , \v -> Expect.equal v.viewport.y 123.456
                 ]
                 vp
-        , test "setViewport with fractional values produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.setViewport 0.5 100.75))
-                (Debug.toString (Dom.setViewport 1.5 200.75))
-        , test "setViewportOf with large values produces a task" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Dom.setViewportOf "container" 50000 99999))
-                (Debug.toString (Dom.setViewportOf "container" 0 0))
+        , inBrowserTask "setViewport with fractional values produces a task"
+            (expectResolves (Dom.setViewport 0.5 100.75))
+        , inBrowserTask "setViewportOf with large values produces a task"
+            (expectNotFound "container" (Dom.setViewportOf "container" 50000 99999))
         ]
 
 
@@ -1985,26 +1900,55 @@ scrollPositionEdgeCaseTests =
 windowApiEdgeCaseTests : Test
 windowApiEdgeCaseTests =
     describe "Browser.Window API edge cases"
-        [ test "setTitle with very long title" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle (String.repeat 1000 "a")))
-                (Debug.toString (Window.setTitle (String.repeat 1000 "b")))
-        , test "setTitle with HTML tags in title" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle "<b>Bold</b> Title"))
-                (Debug.toString (Window.setTitle "<i>Italic</i> Title"))
-        , test "setTitle with special chars" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.setTitle "Title & Description | Site"))
-                (Debug.toString (Window.setTitle "Other & Description | Site"))
-        , test "requestFullscreen with long id" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.requestFullscreen "my-very-long-element-identifier-123"))
-                (Debug.toString (Window.requestFullscreen "my-very-long-element-identifier-456"))
-        , test "lockPointer with hyphenated id" <| \_ ->
-            Expect.notEqual
-                (Debug.toString (Window.lockPointer "game-canvas-element"))
-                (Debug.toString (Window.lockPointer "game-canvas-other"))
+        [ inBrowserTask "setTitle with very long title"
+            (expectTitleRoundTrip (String.repeat 1000 "a"))
+        , inBrowserTask "setTitle with HTML tags in title"
+            (expectTitleRoundTrip "<b>Bold</b> Title")
+        , inBrowserTask "setTitle with special chars"
+            (expectTitleRoundTrip "Title & Description | Site")
+        , inBrowserTask "requestFullscreen with long id"
+            (expectResolves (Window.requestFullscreen "my-very-long-element-identifier-123"))
+        , inBrowserTask "lockPointer with hyphenated id"
+            (expectResolves (Window.lockPointer "game-canvas-element"))
         , test "ScrollRestoration Manual is not Auto" <| \_ ->
             Expect.notEqual Window.Manual Window.Auto
         ]
+
+
+
+-- BROWSER TASK HELPERS
+
+
+{-| A test that runs a task in a real page. It is skipped on targets without
+a DOM and runs with `canopy test --target browser`.
+-}
+inBrowserTask : String -> Task.Task TestError Expect.Expectation -> Test
+inBrowserTask name task =
+    inBrowser [ asyncTest name task ]
+
+
+{-| Set the document title, read it back and expect the same text. -}
+expectTitleRoundTrip : String -> Task.Task TestError Expect.Expectation
+expectTitleRoundTrip title =
+    Window.setTitle title
+        |> Task.andThen (\_ -> Window.getTitle)
+        |> Task.map (Expect.equal title)
+
+
+{-| Expect a task to resolve. -}
+expectResolves : Task.Task TestError a -> Task.Task TestError Expect.Expectation
+expectResolves task =
+    Task.map (\_ -> Expect.pass) task
+
+
+{-| Expect a task to fail with `NotFound` for the given id. -}
+expectNotFound : String -> Task.Task Error a -> Task.Task TestError Expect.Expectation
+expectNotFound id task =
+    task
+        |> Task.map (\_ -> Expect.fail ("expected NotFound " ++ id))
+        |> Task.onError
+            (\err ->
+                case err of
+                    NotFound missing ->
+                        Task.succeed (Expect.equal id missing)
+            )
