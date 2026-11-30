@@ -67,3 +67,36 @@ var dispatchKeyEvent = F2(function(eventName, key)
 		callback(_Scheduler_succeed(_Utils_Tuple0));
 	});
 });
+
+
+/**
+ * Run the animator with a drawing that sends another message while model 1 is
+ * drawn. `sync` says how that message and the first one are sent. Gives the
+ * models drawn after three frames, with a bracket for a draw inside a draw.
+ *
+ * @canopy-type Bool -> Bool -> Task Never String
+ * @name drawDuringDraw
+ */
+var drawDuringDraw = F2(function(firstSync, innerSync)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var log = [];
+		var depth = 0;
+		var step = _Browser_makeAnimator(0, function(model)
+		{
+			log.push(depth ? '(' + model + ')' : model);
+			depth++;
+			if (model === 1) { step(2, innerSync); }
+			depth--;
+		});
+		step(1, firstSync);
+
+		var frames = 0;
+		requestAnimationFrame(function next()
+		{
+			if (++frames < 4) { requestAnimationFrame(next); return; }
+			callback(_Scheduler_succeed(log.join(' ')));
+		});
+	});
+});

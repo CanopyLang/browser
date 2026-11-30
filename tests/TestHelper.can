@@ -2,6 +2,7 @@ module TestHelper exposing
     ( dispatchOnDocument
     , dispatchOnWindow
     , dispatchKeyEvent
+    , drawDuringDraw
     )
 
 {-| Helpers for browser integration tests that need to dispatch synthetic
@@ -38,4 +39,11 @@ Useful for testing keyboard event subscriptions that decode key information.
 dispatchKeyEvent : String -> String -> Task x ()
 dispatchKeyEvent eventName key =
     TestHelperFFI.dispatchKeyEvent eventName key
+        |> Task.mapError never
+
+
+{-| The models drawn when a message arrives while another one is being drawn. -}
+drawDuringDraw : Bool -> Bool -> Task x String
+drawDuringDraw firstSync innerSync =
+    TestHelperFFI.drawDuringDraw firstSync innerSync
         |> Task.mapError never

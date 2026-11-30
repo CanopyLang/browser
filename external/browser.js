@@ -81,12 +81,16 @@ var document_ = F4(function(impl, flagDecoder, debugMetadata, args)
 			var currNode = _VirtualDom_virtualize(bodyNode);
 			return _Browser_makeAnimator(initialModel, function(model)
 			{
+				var doc;
 				_VirtualDom_divertHrefToApp_push(divertHrefToApp);
-				var doc = view(model);
-				var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
-				bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
-				currNode = nextNode;
-				_VirtualDom_divertHrefToApp_pop();
+				try
+				{
+					doc = view(model);
+					var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
+					bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
+					currNode = nextNode;
+				}
+				finally { _VirtualDom_divertHrefToApp_pop(); }
 				(title !== doc.title) && (_VirtualDom_doc.title = title = doc.title);
 			});
 		}
@@ -124,12 +128,16 @@ var documentProgram = F4(function(init, view, update, subscriptions)
 				var currNode = _VirtualDom_virtualize(bodyNode);
 				return _Browser_makeAnimator(initialModel, function(model)
 				{
+					var doc;
 					_VirtualDom_divertHrefToApp_push(null);
-					var doc = view(model);
-					var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
-					bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
-					currNode = nextNode;
-					_VirtualDom_divertHrefToApp_pop();
+					try
+					{
+						doc = view(model);
+						var nextNode = _VirtualDom_node('body')(_List_Nil)(doc.body);
+						bodyNode = _VirtualDom_update(bodyNode, currNode, nextNode, sendToApp);
+						currNode = nextNode;
+					}
+					finally { _VirtualDom_divertHrefToApp_pop(); }
 					(title !== doc.title) && (_VirtualDom_doc.title = title = doc.title);
 				});
 			}
@@ -167,28 +175,47 @@ var _Browser_requestAnimationFrame =
  */
 function _Browser_makeAnimator(model, draw)
 {
-	_Browser_safeDraw(draw, model);
-
 	var state = 0; /* NO_REQUEST */
+	var drawing = false;
 
+	function drawNow()
+	{
+		drawing = true;
+		_Browser_safeDraw(draw, model);
+		drawing = false;
+	}
+
+	// The state is set before drawing: a message sent by the drawing itself sets
+	// it to PENDING_REQUEST again, so that message is drawn in the next frame.
 	function updateIfNeeded()
 	{
-		state = state === 2 /* EXTRA_REQUEST */
-			? 0 /* NO_REQUEST */
-			: ( _Browser_requestAnimationFrame(updateIfNeeded), _Browser_safeDraw(draw, model), 2 /* EXTRA_REQUEST */ );
+		if (state === 2 /* EXTRA_REQUEST */)
+		{
+			state = 0 /* NO_REQUEST */;
+			return;
+		}
+		_Browser_requestAnimationFrame(updateIfNeeded);
+		state = 2 /* EXTRA_REQUEST */;
+		drawNow();
 	}
+
+	drawNow();
 
 	return function(nextModel, isSync)
 	{
 		model = nextModel;
 
-		isSync
-			? ( _Browser_safeDraw(draw, model),
-				state === 1 /* PENDING_REQUEST */ && (state = 2 /* EXTRA_REQUEST */)
-				)
-			: ( state === 0 /* NO_REQUEST */ && _Browser_requestAnimationFrame(updateIfNeeded),
-				state = 1 /* PENDING_REQUEST */
-				);
+		// Removing a focused element sends its blur event while drawing. A draw
+		// inside a draw would patch the DOM with a stale tree, so that one waits.
+		if (isSync && !drawing)
+		{
+			state === 1 /* PENDING_REQUEST */ && (state = 2 /* EXTRA_REQUEST */);
+			drawNow();
+			return;
+		}
+
+		state === 0 /* NO_REQUEST */ && _Browser_requestAnimationFrame(updateIfNeeded);
+		state = 1 /* PENDING_REQUEST */;
 	};
 }
 

@@ -29,6 +29,7 @@ main =
         , effectManagerHelperTests
         , syntheticEventTests
         , mainModelTests
+        , animatorTests
         ]
 
 
@@ -267,3 +268,23 @@ mainModelTests =
                 ]
                 model
         ]
+
+
+animatorTests : Test
+animatorTests =
+    describe "a message during a draw"
+        [ asyncTest "waits for the next frame"
+            (expectDrawn False False)
+        , asyncTest "waits also when it is synchronous"
+            (expectDrawn False True)
+        , asyncTest "is not lost in a synchronous draw"
+            (expectDrawn True False)
+        , asyncTest "never draws inside a draw"
+            (expectDrawn True True)
+        ]
+
+
+expectDrawn : Bool -> Bool -> Task.Task x Expect.Expectation
+expectDrawn firstSync innerSync =
+    TestHelper.drawDuringDraw firstSync innerSync
+        |> Task.map (Expect.equal "0 1 2")
