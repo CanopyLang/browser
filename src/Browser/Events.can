@@ -5,6 +5,7 @@ effect module Browser.Events where { subscription = MySub } exposing
   , onResize, onVisibilityChange, Visibility(..)
   , onScroll, onBeforeUnload, onOnline, onOffline
   , onMediaQuery
+  , on
   , withHidden, nodeToKey, addKey, Node(..), MySub(..)
   , subMap
   , toMessage, State, Event
@@ -62,6 +63,11 @@ If there is something else you need, use [ports] to do it in JavaScript!
 # Media Queries
 
 @docs onMediaQuery
+
+
+# Any Event
+
+@docs on, Node
 
 -}
 
@@ -405,12 +411,29 @@ onMediaQuery query func =
 -- SUBSCRIPTIONS
 
 
+{-| Where `on` listens: `document`, `window`, or a `matchMedia` query.
+-}
 type Node
   = Document
   | Window
   | MediaQuery String
 
 
+{-| Subscribe to any event on `document` or `window`, for the events the
+helpers above do not cover. Every helper in this module is built on it.
+
+    import Browser.Events as Events exposing (Node(..))
+    import Json.Decode as D
+
+    type Msg
+        = HashChanged String
+
+    subscriptions : model -> Sub Msg
+    subscriptions _ =
+        Events.on Window "hashchange" (D.map HashChanged (D.field "newURL" D.string))
+
+The decoder gets the raw event; when it fails, no message is sent.
+-}
 on : Node -> String -> Decode.Decoder msg -> Sub msg
 on node name decoder =
   subscription (MySub node name decoder)
