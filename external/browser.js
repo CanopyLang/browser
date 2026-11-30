@@ -268,6 +268,16 @@ function _Browser_linkToDivert(domNode, event)
 
 
 /**
+ * An http URL for a page whose own URL is of another kind, such as a file.
+ */
+function _Browser_httpHref(location)
+{
+	return 'http://' + (location.hostname || 'localhost') + (location.port ? ':' + location.port : '')
+		+ (location.pathname || '').replace(/^\/?/, '/') + (location.search || '') + (location.hash || '');
+}
+
+
+/**
  * Initialize a full application program with URL management.
  *
  * Accepts init, view, update, subscriptions, onUrlRequest, and onUrlChange
@@ -281,22 +291,8 @@ function _Browser_linkToDivert(domNode, event)
 var application = F7(function(urlFromString, init, view, update, subscriptions, onUrlRequest, onUrlChange)
 {
 	function getUrl() {
-		var parsed = urlFromString(_VirtualDom_doc.location.href);
-		if (parsed.a) { return parsed.a; }
-
-		// Graceful fallback: construct a minimal Url record from location properties
-		// rather than crashing the entire application on parse failure.
-		var loc = _VirtualDom_doc.location;
-		var protocol = loc.protocol === 'https:' ? (__canopy_debug ? { $: 'Https' } : { $: 1 }) : (__canopy_debug ? { $: 'Http' } : { $: 0 });
-		var port_ = loc.port ? _Maybe_Just(parseInt(loc.port, 10)) : _Maybe_Nothing;
-		return {
-			protocol: protocol,
-			host: loc.hostname || 'localhost',
-			port_: port_,
-			path: loc.pathname || '/',
-			query: loc.search ? _Maybe_Just(loc.search.slice(1)) : _Maybe_Nothing,
-			fragment: loc.hash ? _Maybe_Just(loc.hash.slice(1)) : _Maybe_Nothing
-		};
+		var location = _VirtualDom_doc.location;
+		return urlFromString(location.href).a || urlFromString(_Browser_httpHref(location)).a;
 	}
 
 	var key = function() { key.__sendToApp && key.__sendToApp(onUrlChange(getUrl())); };
@@ -696,13 +692,23 @@ function _Browser_measure(node, key)
  */
 function _Browser_getWindowViewport()
 {
-	var elem = _Browser_doc.documentElement;
+	var elem = _Browser_viewportElement(_Browser_doc);
 	return {
 		x: _Browser_measure(_Browser_window, 'pageXOffset'),
 		y: _Browser_measure(_Browser_window, 'pageYOffset'),
 		width: _Browser_measure(elem, 'clientWidth'),
 		height: _Browser_measure(elem, 'clientHeight')
 	};
+}
+
+
+/**
+ * The element whose client size is the visible size of the window: in quirks
+ * mode, so without a doctype, that is the body (elm/browser 118).
+ */
+function _Browser_viewportElement(doc)
+{
+	return doc.compatMode === 'BackCompat' && doc.body ? doc.body : doc.documentElement;
 }
 
 

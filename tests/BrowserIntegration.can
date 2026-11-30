@@ -31,6 +31,7 @@ main =
         , mainModelTests
         , animatorTests
         , linkTests
+        , pageTests
         ]
 
 
@@ -289,6 +290,22 @@ expectDrawn : Bool -> Bool -> Task.Task x Expect.Expectation
 expectDrawn firstSync innerSync =
     TestHelper.drawDuringDraw firstSync innerSync
         |> Task.map (Expect.equal "0 1 2")
+
+
+pageTests : Test
+pageTests =
+    describe "a page"
+        [ test "118: of quirks mode has its size on the body" <| \_ ->
+            Expect.equal "BODY" (TestHelper.viewportElement "<p>x</p>")
+        , test "of standards mode has its size on the root" <| \_ ->
+            Expect.equal "HTML" (TestHelper.viewportElement "<!doctype html><p>x</p>")
+        , test "of a file has an http URL" <| \_ ->
+            Expect.equal "http://localhost/a/b.html?q=1#f" (TestHelper.httpHref "file:///a/b.html?q=1#f")
+        , test "without a path has an http URL" <| \_ ->
+            Expect.equal "http://localhost/blank" (TestHelper.httpHref "about:blank")
+        , test "of another kind keeps its host and port" <| \_ ->
+            Expect.equal "http://a.b:81/c" (TestHelper.httpHref "ftp://a.b:81/c")
+        ]
 
 
 linkTests : Test

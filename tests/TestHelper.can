@@ -4,6 +4,8 @@ module TestHelper exposing
     , dispatchKeyEvent
     , drawDuringDraw
     , clickLink
+    , httpHref
+    , viewportElement
     )
 
 {-| Helpers for browser integration tests that need to dispatch synthetic
@@ -56,3 +58,15 @@ with these event options, or "" if the click is the browser's.
 clickLink : String -> String -> Bool -> String
 clickLink =
     TestHelperFFI.clickLink
+
+
+{-| The URL an application gets on a page with this URL that is not http. -}
+httpHref : String -> String
+httpHref =
+    TestHelperFFI.httpHref
+
+
+{-| The element that has the size of the window, in a page with this HTML. -}
+viewportElement : String -> String
+viewportElement =
+    TestHelperFFI.viewportElement

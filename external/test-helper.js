@@ -127,3 +127,35 @@ var clickLink = F3(function(html, init, prevented)
 	box.remove();
 	return result;
 });
+
+
+/**
+ * The http URL for a page with this URL.
+ *
+ * @canopy-type String -> String
+ * @name httpHref
+ */
+function httpHref(href)
+{
+	return _Browser_httpHref(new URL(href));
+}
+
+
+/**
+ * The tag of the element that has the size of the window, in a page with this
+ * HTML.
+ *
+ * @canopy-type String -> String
+ * @name viewportElement
+ */
+function viewportElement(html)
+{
+	var frame = document.createElement('iframe');
+	document.body.appendChild(frame);
+	frame.contentDocument.open();
+	frame.contentDocument.write(html);
+	frame.contentDocument.close();
+	var tag = _Browser_viewportElement(frame.contentDocument).tagName;
+	frame.remove();
+	return tag;
+}
