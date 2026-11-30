@@ -100,3 +100,30 @@ var drawDuringDraw = F2(function(firstSync, innerSync)
 		});
 	});
 });
+
+
+/**
+ * Click a link in the page, with a listener that prevents the default first if
+ * `prevented`, and give the URL an application has to handle, or "".
+ *
+ * @canopy-type String -> String -> Bool -> String
+ * @name clickLink
+ */
+var clickLink = F3(function(html, init, prevented)
+{
+	var box = document.createElement('div');
+	box.innerHTML = html;
+	document.body.appendChild(box);
+	var link = box.querySelector('a');
+	var result = 'not clicked';
+	if (prevented) { link.addEventListener('click', function(event) { event.preventDefault(); }); }
+	link.addEventListener('click', function(event) {
+		result = _Browser_linkToDivert(link, event) || '';
+		event.preventDefault();
+	});
+	var options = JSON.parse(init);
+	options.bubbles = options.cancelable = true;
+	link.dispatchEvent(new MouseEvent('click', options));
+	box.remove();
+	return result;
+});

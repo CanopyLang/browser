@@ -3,6 +3,7 @@ module TestHelper exposing
     , dispatchOnWindow
     , dispatchKeyEvent
     , drawDuringDraw
+    , clickLink
     )
 
 {-| Helpers for browser integration tests that need to dispatch synthetic
@@ -47,3 +48,11 @@ drawDuringDraw : Bool -> Bool -> Task x String
 drawDuringDraw firstSync innerSync =
     TestHelperFFI.drawDuringDraw firstSync innerSync
         |> Task.mapError never
+
+
+{-| The URL an application has to handle when the link in the HTML is clicked
+with these event options, or "" if the click is the browser's.
+-}
+clickLink : String -> String -> Bool -> String
+clickLink =
+    TestHelperFFI.clickLink

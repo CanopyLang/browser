@@ -234,6 +234,35 @@ function _Browser_safeDraw(draw, model)
 
 
 // ============================================================================
+// LINKS
+// ============================================================================
+
+
+/**
+ * The absolute URL an application has to handle when a link is clicked, or
+ * null when the click is the browser's: no destination, a download, another
+ * window, a modifier key, or a click whose default the view already prevented.
+ * Reads attributes, because `href` and `target` of an SVG link are objects.
+ */
+function _Browser_linkToDivert(domNode, event)
+{
+	var href = domNode.getAttribute('href') || domNode.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+	var target = domNode.getAttribute('target');
+	if (!href
+		|| event.defaultPrevented
+		|| event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+		|| event.button >= 1
+		|| target && target.toLowerCase() !== '_self'
+		|| domNode.hasAttribute('download'))
+	{
+		return null;
+	}
+	try { return new URL(href, domNode.baseURI).href; }
+	catch (e) { return typeof domNode.href === 'string' ? domNode.href : href; }
+}
+
+
+// ============================================================================
 // APPLICATION PROGRAM
 // ============================================================================
 
@@ -281,15 +310,10 @@ var application = F7(function(urlFromString, init, view, update, subscriptions, 
 
 			return F2(function(domNode, event)
 			{
-				var href = domNode.getAttribute('href');
-				if (!href || href === '')
-				{
-					return;
-				}
-				if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button < 1 && !domNode.target && !domNode.hasAttribute('download'))
+				var href = _Browser_linkToDivert(domNode, event);
+				if (href !== null)
 				{
 					event.preventDefault();
-					var href = domNode.href;
 					var curr = getUrl();
 					var next = urlFromString(href).a;
 					sendToApp(onUrlRequest(
@@ -324,8 +348,8 @@ var application = F7(function(urlFromString, init, view, update, subscriptions, 
  * Navigate the browser history by a relative number of steps.
  *
  * Wraps history.go(n) in a command. A positive n goes forward, negative goes
- * back. After navigating, triggers the key callback to notify the application
- * of the URL change. A value of 0 is a no-op.
+ * back. The application hears about it from `popstate`, once the browser has
+ * moved; before that the URL is still the old one. A value of 0 is a no-op.
  *
  * @canopy-type a -> b -> Int -> c
  * @name go
@@ -334,7 +358,6 @@ var go = F3(function(taskPerform, key, n)
 {
 	return A2(taskPerform, _Basics_never, _Scheduler_binding(function() {
 		n && history.go(n);
-		key();
 	}));
 });
 
@@ -843,9 +866,14 @@ var load = F2(function(taskPerform, url)
 {
 	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
 	{
+		if (_VirtualDom_isScriptUri(url)) { return; }
 		try
 		{
+			// setting a URL that only has another fragment loads nothing
+			var loc = _VirtualDom_doc.location;
+			var here = loc.href.split('#')[0];
 			_Browser_window.location = url;
+			if (url.indexOf('#') >= 0 && new URL(url, _VirtualDom_doc.baseURI).href.split('#')[0] === here) { loc.reload(); }
 		}
 		catch(err)
 		{

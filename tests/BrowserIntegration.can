@@ -30,6 +30,7 @@ main =
         , syntheticEventTests
         , mainModelTests
         , animatorTests
+        , linkTests
         ]
 
 
@@ -288,3 +289,30 @@ expectDrawn : Bool -> Bool -> Task.Task x Expect.Expectation
 expectDrawn firstSync innerSync =
     TestHelper.drawDuringDraw firstSync innerSync
         |> Task.map (Expect.equal "0 1 2")
+
+
+linkTests : Test
+linkTests =
+    describe "a clicked link"
+        [ test "goes to the application" <| \_ -> diverted "<a href='https://a.b/c'>x</a>"
+        , test "with target _self too" <| \_ -> diverted "<a href='https://a.b/c' target='_self'>x</a>"
+        , test "in an SVG too" <| \_ -> diverted "<svg><a href='https://a.b/c'></a></svg>"
+        , test "in an SVG with xlink:href too" <| \_ -> diverted "<svg><a xlink:href='https://a.b/c'></a></svg>"
+        , test "with another target does not" <| \_ -> left "<a href='https://a.b/c' target='_blank'>x</a>" "{}" False
+        , test "with a download does not" <| \_ -> left "<a href='https://a.b/c' download>x</a>" "{}" False
+        , test "without href does not" <| \_ -> left "<a>x</a>" "{}" False
+        , test "with an empty href does not" <| \_ -> left "<a href=''>x</a>" "{}" False
+        , test "with the control key does not" <| \_ -> left "<a href='https://a.b/c'>x</a>" "{\"ctrlKey\":true}" False
+        , test "with the alt key does not" <| \_ -> left "<a href='https://a.b/c'>x</a>" "{\"altKey\":true}" False
+        , test "with its default prevented does not" <| \_ -> left "<a href='https://a.b/c'>x</a>" "{}" True
+        ]
+
+
+diverted : String -> Expect.Expectation
+diverted html =
+    Expect.equal "https://a.b/c" (TestHelper.clickLink html "{}" False)
+
+
+left : String -> String -> Bool -> Expect.Expectation
+left html options prevented =
+    Expect.equal "" (TestHelper.clickLink html options prevented)
